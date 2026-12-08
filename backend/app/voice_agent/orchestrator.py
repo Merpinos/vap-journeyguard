@@ -1,7 +1,9 @@
+import asyncio
 import base64
 import json
 import re
 import time
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
@@ -12,7 +14,7 @@ from app.journeyguard.config import settings
 from app.journeyguard.security.redaction import redact_text
 from app.voice_agent.knowledge_base import HospitalKnowledgeBase
 from app.voice_agent.safety import ClinicalSafetyCircuitBreaker
-from app.voice_agent.speech import SmallestSpeechClient
+from app.voice_agent.speech import SmallestSpeechClient, split_spoken_sentences
 from app.voice_agent.tools import VoiceAgentBridge, VoiceTemplateRenderer
 
 _DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
@@ -228,6 +230,45 @@ class VoiceReceptionistOrchestrator:
         self.safety = safety or ClinicalSafetyCircuitBreaker()
         self.renderer = VoiceTemplateRenderer()
         self._sessions: dict[str, ConversationState] = {}
+        self._openai_http: httpx.AsyncClient | None = None
+        self._openai_loop: asyncio.AbstractEventLoop | None = None
+        self._greeting_cache: dict[str, str] = {}
+
+    def _get_openai_client(self) -> httpx.AsyncClient:
+        loop = asyncio.get_running_loop()
+        if self._openai_http is None or self._openai_http.is_closed or self._openai_loop is not loop:
+            self._openai_http = httpx.AsyncClient(
+                timeout=25.0,
+                limits=httpx.Limits(max_keepalive_connections=10, max_connections=20),
+            )
+            self._openai_loop = loop
+        return self._openai_http
+
+    async def get_greeting(
+        self,
+        *,
+        language: str = "en",
+        synthesize_audio: bool = True,
+    ) -> dict[str, Any]:
+        lang_key = "hi" if language == "hi" else "en"
+        text = (
+            "नमस्ते! टीम वीएपी अस्पताल में आपका स्वागत है। मैं वाणी हूँ, आज मैं आपकी क्या सहायता कर सकती हूँ?"
+            if lang_key == "hi"
+            else "Namaste! Welcome to Team VAP Hospital. I am Vaani, how may I help you today?"
+        )
+        audio_b64: str | None = None
+        tts_ms = 0.0
+        if synthesize_audio and self.speech.is_configured:
+            if lang_key in self._greeting_cache:
+                audio_b64 = self._greeting_cache[lang_key]
+            else:
+                try:
+                    wav_bytes, tts_ms = await self.speech.synthesize_wav(text)
+                    audio_b64 = base64.b64encode(wav_bytes).decode("ascii")
+                    self._greeting_cache[lang_key] = audio_b64
+                except Exception:
+                    audio_b64 = None
+        return {"text": text, "audio_wav_b64": audio_b64, "tts_ms": tts_ms}
 
     def get_or_create_state(
         self,
@@ -512,68 +553,24 @@ class VoiceReceptionistOrchestrator:
             kb_hits,
         )
 
-    async def process_turn(
+    async def _compute_turn_reply(
         self,
+        transcript: str,
         *,
         api_client: httpx.AsyncClient,
         token: str,
-        utterance: str | None = None,
-        audio_wav_b64: str | None = None,
-        patient_id: str | None = None,
-        journey_id: str | None = None,
-        session_id: str | None = None,
-        language_hint: str | None = None,
-        synthesize_audio: bool = True,
+        st: ConversationState,
+        language_hint: str | None,
+        latencies: dict[str, float],
     ) -> dict[str, Any]:
-        t_start = time.perf_counter()
-        latencies: dict[str, float] = {}
         headers = {"Authorization": f"Bearer {token}"}
-
-        st = self.get_or_create_state(
-            session_id,
-            patient_id=patient_id,
-            journey_id=journey_id,
-            language=language_hint or "en",
-        )
-
-        # 1. Optional Smallest AI Pulse STT
-        transcript = (utterance or "").strip()
-        if not transcript and audio_wav_b64:
-            raw_audio = base64.b64decode(audio_wav_b64)
-            stt_res = await self.speech.transcribe_wav(raw_audio, language=language_hint)
-            transcript = stt_res["text"]
-            latencies["stt_ms"] = stt_res["latency_ms"]
-
-        if not transcript:
-            return {
-                "session_id": st.session_id,
-                "transcript": "",
-                "reply_text": "I did not catch that clearly. Could you please repeat?",
-                "audio_wav_b64": None,
-                "language_detected": st.language,
-                "journey_id": st.journey_id,
-                "journey_code": st.journey_code,
-                "patient_id": st.patient_id,
-                "journey_state": "REGISTERED",
-                "tool_calls": [],
-                "grounded_sources": [],
-                "safety_trigger": None,
-                "ai_boundary": {
-                    "ai_components": ["Smallest Pulse STT", "OpenAI gpt-5-nano", "text-embedding-3-small RAG", "Smallest Lightning TTS"],
-                    "deterministic_components": ["ClinicalSafetyCircuitBreaker", "18-State Journey Machine", "G1-G4 Guarantees"],
-                },
-                "latencies_ms": {"total_ms": round((time.perf_counter() - t_start) * 1000, 2)},
-            }
-
         detected_lang = detect_spoken_language(transcript, hint=language_hint)
         st.language = detected_lang
         bridge_lang = "hi" if detected_lang == "hi" else "en"
         bridge = VoiceAgentBridge(api_client, token, enabled=True, language=bridge_lang)
 
-        # Ensure an active journey context when possible (do not block registration queries)
         current_jid, current_state = await self._ensure_journey(api_client, headers, st)
 
-        # 2. Deterministic Clinical Safety & Boundary Circuit Breaker BEFORE LLM tools
         safety_eval = self.safety.evaluate(transcript)
         tool_calls_log: list[dict[str, Any]] = []
         grounded_sources: list[dict[str, Any]] = []
@@ -599,7 +596,6 @@ class VoiceReceptionistOrchestrator:
         elif safety_eval.boundary_message:
             reply_text = safety_eval.boundary_message
         elif settings.OPENAI_API_KEY:
-            # 3. Call OpenAI gpt-5-nano with multi-turn memory & JourneyGuard function tools
             st.messages.append({"role": "user", "content": redact_text(transcript)})
             trimmed_history = st.messages[-10:]
             llm_messages: list[dict[str, Any]] = [
@@ -612,67 +608,66 @@ class VoiceReceptionistOrchestrator:
             g1_safe_fallback_text: str | None = None
             final_reply = ""
 
-            async with httpx.AsyncClient(timeout=25.0) as oa_client:
-                for _round in range(4):
-                    oa_resp = await oa_client.post(
-                        f"{settings.OPENAI_BASE_URL.rstrip('/')}/chat/completions",
-                        headers={
-                            "Authorization": f"Bearer {settings.OPENAI_API_KEY}",
-                            "Content-Type": "application/json",
-                        },
-                        json={
-                            "model": settings.OPENAI_CHAT_MODEL,
-                            "reasoning_effort": "minimal",
-                            "max_completion_tokens": 1024,
-                            "messages": llm_messages,
-                            "tools": OPENAI_TOOLS_SCHEMA,
-                            "tool_choice": "auto",
-                        },
+            oa_client = self._get_openai_client()
+            for _round in range(4):
+                oa_resp = await oa_client.post(
+                    f"{settings.OPENAI_BASE_URL.rstrip('/')}/chat/completions",
+                    headers={
+                        "Authorization": f"Bearer {settings.OPENAI_API_KEY}",
+                        "Content-Type": "application/json",
+                    },
+                    json={
+                        "model": settings.OPENAI_CHAT_MODEL,
+                        "reasoning_effort": "minimal",
+                        "max_completion_tokens": 1024,
+                        "messages": llm_messages,
+                        "tools": OPENAI_TOOLS_SCHEMA,
+                        "tool_choice": "auto",
+                    },
+                )
+                oa_resp.raise_for_status()
+                choice_msg = (oa_resp.json().get("choices") or [{}])[0].get("message") or {}
+                tcalls = choice_msg.get("tool_calls") or []
+                llm_messages.append(choice_msg)
+
+                if not tcalls:
+                    final_reply = str(choice_msg.get("content") or "").strip()
+                    break
+
+                for tc in tcalls:
+                    fn_name = tc["function"]["name"]
+                    try:
+                        fn_args = json.loads(tc["function"].get("arguments") or "{}")
+                    except json.JSONDecodeError:
+                        fn_args = {}
+
+                    result = await self._execute_tool(
+                        fn_name,
+                        fn_args,
+                        api_client=api_client,
+                        token=token,
+                        bridge=bridge,
+                        st=st,
                     )
-                    oa_resp.raise_for_status()
-                    choice_msg = (oa_resp.json().get("choices") or [{}])[0].get("message") or {}
-                    tcalls = choice_msg.get("tool_calls") or []
-                    llm_messages.append(choice_msg)
+                    tool_calls_log.append({"name": fn_name, "args": fn_args, "result": result})
 
-                    if not tcalls:
-                        final_reply = str(choice_msg.get("content") or "").strip()
-                        break
+                    if fn_name == "search_hospital_knowledge":
+                        grounded_sources.extend(result.get("results") or [])
+                    if fn_name in ("book_appointment", "reschedule_appointment"):
+                        b_obj = result.get("new_booking", result)
+                        if isinstance(b_obj, dict) and b_obj.get("verified") is False:
+                            unverified_booking_in_turn = True
+                            g1_safe_fallback_text = str(b_obj.get("spoken_text") or "")
 
-                    for tc in tcalls:
-                        fn_name = tc["function"]["name"]
-                        try:
-                            fn_args = json.loads(tc["function"].get("arguments") or "{}")
-                        except json.JSONDecodeError:
-                            fn_args = {}
-
-                        result = await self._execute_tool(
-                            fn_name,
-                            fn_args,
-                            api_client=api_client,
-                            token=token,
-                            bridge=bridge,
-                            st=st,
-                        )
-                        tool_calls_log.append({"name": fn_name, "args": fn_args, "result": result})
-
-                        if fn_name == "search_hospital_knowledge":
-                            grounded_sources.extend(result.get("results") or [])
-                        if fn_name in ("book_appointment", "reschedule_appointment"):
-                            b_obj = result.get("new_booking", result)
-                            if isinstance(b_obj, dict) and b_obj.get("verified") is False:
-                                unverified_booking_in_turn = True
-                                g1_safe_fallback_text = str(b_obj.get("spoken_text") or "")
-
-                        llm_messages.append({
-                            "role": "tool",
-                            "tool_call_id": tc["id"],
-                            "content": json.dumps(result, default=str)[:4000],
-                        })
+                    llm_messages.append({
+                        "role": "tool",
+                        "tool_call_id": tc["id"],
+                        "content": json.dumps(result, default=str)[:4000],
+                    })
 
             latencies["llm_ms"] = round((time.perf_counter() - t_llm) * 1000, 2)
             reply_text = final_reply or "I have updated your care journey. How else can I assist you?"
 
-            # 4. Deterministic G1 Post-Generation Guard
             if unverified_booking_in_turn and _FALSE_CONFIRM_RE.search(reply_text):
                 reply_text = g1_safe_fallback_text or self.renderer.render(
                     "T-PENDING-VERIFY", {}, verified=False, language=bridge_lang, strict=False
@@ -688,27 +683,13 @@ class VoiceReceptionistOrchestrator:
                 st=st,
             )
 
-        # Refresh post-turn authoritative journey state
         if st.journey_id:
             _, current_state = await self._ensure_journey(api_client, headers, st)
-
-        # 5. Optional Smallest AI Lightning v3.1 TTS
-        audio_out_b64: str | None = None
-        if synthesize_audio and self.speech.is_configured and reply_text:
-            try:
-                wav_bytes, tts_ms = await self.speech.synthesize_wav(reply_text)
-                audio_out_b64 = base64.b64encode(wav_bytes).decode("ascii")
-                latencies["tts_ms"] = tts_ms
-            except Exception:
-                latencies["tts_ms"] = -1.0
-
-        latencies["total_ms"] = round((time.perf_counter() - t_start) * 1000, 2)
 
         return {
             "session_id": st.session_id,
             "transcript": redact_text(transcript),
             "reply_text": reply_text,
-            "audio_wav_b64": audio_out_b64,
             "language_detected": detected_lang,
             "journey_id": st.journey_id,
             "journey_code": st.journey_code,
@@ -741,5 +722,165 @@ class VoiceReceptionistOrchestrator:
                     "G1-G4 Verification & Idempotency Guards",
                 ],
             },
+        }
+
+    async def stream_turn_events(
+        self,
+        *,
+        api_client: httpx.AsyncClient,
+        token: str,
+        turn_id: str,
+        utterance: str | None = None,
+        audio_wav_b64: str | None = None,
+        patient_id: str | None = None,
+        journey_id: str | None = None,
+        session_id: str | None = None,
+        language_hint: str | None = None,
+        synthesize_audio: bool = True,
+    ) -> AsyncIterator[dict[str, Any]]:
+        t_start = time.perf_counter()
+        latencies: dict[str, float] = {}
+        st = self.get_or_create_state(
+            session_id,
+            patient_id=patient_id,
+            journey_id=journey_id,
+            language=language_hint or "en",
+        )
+
+        transcript = (utterance or "").strip()
+        if not transcript and audio_wav_b64:
+            yield {"type": "state", "state": "transcribing", "turn_id": turn_id}
+            raw_audio = base64.b64decode(audio_wav_b64)
+            stt_res = await self.speech.transcribe_wav(raw_audio, language=language_hint)
+            transcript = stt_res["text"]
+            latencies["stt_ms"] = stt_res["latency_ms"]
+
+            # Ignore background noise / clicks with fewer than 2 word characters
+            if len(re.findall(r"[A-Za-z0-9\u0900-\u097F]", transcript)) < 2:
+                yield {"type": "turn.ignored", "turn_id": turn_id, "reason": "noise_or_silence"}
+                return
+
+        if not transcript:
+            yield {"type": "turn.ignored", "turn_id": turn_id, "reason": "empty"}
+            return
+
+        detected_lang = detect_spoken_language(transcript, hint=language_hint)
+        yield {
+            "type": "stt.final",
+            "turn_id": turn_id,
+            "session_id": st.session_id,
+            "transcript": redact_text(transcript),
+            "language_detected": detected_lang,
+        }
+        yield {"type": "state", "state": "thinking", "turn_id": turn_id}
+
+        payload = await self._compute_turn_reply(
+            transcript,
+            api_client=api_client,
+            token=token,
+            st=st,
+            language_hint=language_hint,
+            latencies=latencies,
+        )
+        yield {"type": "reply.text", "turn_id": turn_id, **payload}
+
+        if synthesize_audio and self.speech.is_configured and payload["reply_text"]:
+            yield {"type": "state", "state": "speaking", "turn_id": turn_id}
+            sentences = split_spoken_sentences(payload["reply_text"])
+            total_tts_ms = 0.0
+            for idx, sentence in enumerate(sentences):
+                try:
+                    wav_bytes, tts_ms = await self.speech.synthesize_wav(sentence)
+                    total_tts_ms += tts_ms
+                    b64_chunk = base64.b64encode(wav_bytes).decode("ascii")
+                    yield {
+                        "type": "tts.chunk",
+                        "turn_id": turn_id,
+                        "seq": idx,
+                        "total_chunks": len(sentences),
+                        "text": sentence,
+                        "audio_wav_b64": b64_chunk,
+                        "tts_ms": tts_ms,
+                    }
+                except Exception:
+                    break
+            if total_tts_ms > 0:
+                latencies["tts_ms"] = round(total_tts_ms, 2)
+
+        latencies["total_ms"] = round((time.perf_counter() - t_start) * 1000, 2)
+        yield {"type": "turn.complete", "turn_id": turn_id, "latencies_ms": latencies}
+
+    async def process_turn(
+        self,
+        *,
+        api_client: httpx.AsyncClient,
+        token: str,
+        utterance: str | None = None,
+        audio_wav_b64: str | None = None,
+        patient_id: str | None = None,
+        journey_id: str | None = None,
+        session_id: str | None = None,
+        language_hint: str | None = None,
+        synthesize_audio: bool = True,
+    ) -> dict[str, Any]:
+        t_start = time.perf_counter()
+        latencies: dict[str, float] = {}
+        st = self.get_or_create_state(
+            session_id,
+            patient_id=patient_id,
+            journey_id=journey_id,
+            language=language_hint or "en",
+        )
+
+        transcript = (utterance or "").strip()
+        if not transcript and audio_wav_b64:
+            raw_audio = base64.b64decode(audio_wav_b64)
+            stt_res = await self.speech.transcribe_wav(raw_audio, language=language_hint)
+            transcript = stt_res["text"]
+            latencies["stt_ms"] = stt_res["latency_ms"]
+
+        if not transcript:
+            return {
+                "session_id": st.session_id,
+                "transcript": "",
+                "reply_text": "I did not catch that clearly. Could you please repeat?",
+                "audio_wav_b64": None,
+                "language_detected": st.language,
+                "journey_id": st.journey_id,
+                "journey_code": st.journey_code,
+                "patient_id": st.patient_id,
+                "journey_state": "REGISTERED",
+                "tool_calls": [],
+                "grounded_sources": [],
+                "safety_trigger": None,
+                "ai_boundary": {
+                    "ai_components": ["Smallest Pulse STT", "OpenAI gpt-5-nano", "text-embedding-3-small RAG", "Smallest Lightning TTS"],
+                    "deterministic_components": ["ClinicalSafetyCircuitBreaker", "18-State Journey Machine", "G1-G4 Guarantees"],
+                },
+                "latencies_ms": {"total_ms": round((time.perf_counter() - t_start) * 1000, 2)},
+            }
+
+        payload = await self._compute_turn_reply(
+            transcript,
+            api_client=api_client,
+            token=token,
+            st=st,
+            language_hint=language_hint,
+            latencies=latencies,
+        )
+
+        audio_out_b64: str | None = None
+        if synthesize_audio and self.speech.is_configured and payload["reply_text"]:
+            try:
+                wav_bytes, tts_ms = await self.speech.synthesize_wav(payload["reply_text"])
+                audio_out_b64 = base64.b64encode(wav_bytes).decode("ascii")
+                latencies["tts_ms"] = tts_ms
+            except Exception:
+                latencies["tts_ms"] = -1.0
+
+        latencies["total_ms"] = round((time.perf_counter() - t_start) * 1000, 2)
+        return {
+            **payload,
+            "audio_wav_b64": audio_out_b64,
             "latencies_ms": latencies,
         }
