@@ -75,3 +75,14 @@ def test_normalize_department(text: str, dept: str) -> None:
     from app.voice_agent.orchestrator import normalize_department
 
     assert normalize_department(text) == dept
+
+
+def test_time_preference_is_remembered_across_turns() -> None:
+    from app.voice_agent.orchestrator import ConversationState, preference_text
+
+    st = ConversationState(session_id="s")
+    st.last_utterance = "Okay book it."
+    st.time_preference = "Can I get an orthopedics slot tomorrow afternoon?"
+    assert "afternoon" in preference_text(st, {})
+    st.last_utterance = "Actually make it Friday morning."
+    assert "afternoon" not in preference_text(st, {})

@@ -110,3 +110,29 @@ def test_names_must_come_from_the_caller() -> None:
     assert not is_valid_mobile("0000000000")
     assert not is_valid_mobile("9999999999")
     assert not is_valid_mobile("12345")
+
+
+def test_emergency_holder_journey_does_not_verify_the_caller() -> None:
+    import asyncio
+
+    orch = VoiceReceptionistOrchestrator()
+    st = orch.get_or_create_state("sess-em")
+
+    class _Resp:
+        status_code = 201
+
+        @staticmethod
+        def json() -> dict:
+            return {"patient_id": "PAT-ANON", "journey_id": "J-1", "journey_code": "JRN-1"}
+
+    class _Client:
+        async def post(self, *a, **k):
+            return _Resp()
+
+    async def _no_journey(*a, **k):
+        return (None, "NEW")
+
+    orch._ensure_journey = _no_journey  # type: ignore[method-assign]
+    jid = asyncio.run(VoiceReceptionistOrchestrator._ensure_escalation_journey(orch, _Client(), {}, st))
+    assert jid == "J-1"
+    assert st.identity_verified is False and st.patient_id is None
