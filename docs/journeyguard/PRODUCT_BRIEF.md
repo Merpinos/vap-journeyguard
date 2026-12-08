@@ -13,19 +13,25 @@
 
 ```mermaid
 flowchart LR
-    Patient["Patient Browser / Phone Mic (WebRTC / WAV)"] -->|Audio / Text| VoiceUI["Next.js Console (/journeyguard/voice)"]
-    VoiceUI -->|POST /api/jg/v1/voice/turn| STT["Smallest AI Pulse STT (lang=hi / codemix)"]
-    STT --> Safety["Deterministic ClinicalSafetyCircuitBreaker"]
-    Safety -->|EMERGENCY Red Flag| Escalate["JourneyGuard Single-TX ESCALATED + Suspend Tasks"]
-    Escalate -->|WS /ws/staff| StaffUI["Staff Dashboard UrgentAlertBanner"]
-    Safety -->|SAFE| LLM["OpenAI gpt-5-nano Orchestrator"]
-    LLM -->|text-embedding-3-small| KB["Grounded Hospital Knowledge Base (12 Policies/Prep Docs)"]
-    LLM -->|Tools| JG["JourneyGuard Engine (18-State Machine + G1-G4)"]
-    JG -->|Idempotency-Key| Hosp["Hospital Gateway / Mock Hospital APIs"]
-    JG -->|PostgreSQL 16 + Redis 7 / Arq| Audit["Hash-Chained journey_events + Recovery Workers"]
-    LLM --> Guard["Deterministic G1 Output Guard"]
-    Guard --> TTS["Smallest AI Lightning v3.1 TTS (chinmayi)"]
-    TTS -->|audio/wav + Barge-in| VoiceUI
+    Caller["Caller (browser mic / phone audio)"] -->|"audio, full-duplex WS /voice/ws"| Console["Voice console: VAD, barge-in, sentence playback"]
+    Console --> STT["Smallest AI Pulse STT (EN / HI / Hinglish)"]
+    STT --> Safety{"Deterministic red-flag circuit breaker"}
+    Safety -->|"emergency"| Esc["JourneyGuard: single-transaction ESCALATED, routine tasks suspended"]
+    Safety -->|"safe"| Orch["Orchestrator: identity gate + deterministic routing"]
+    Orch <-->|"tool calls"| LLM["OpenAI gpt-5-nano (tool calling)"]
+    Orch -->|"retrieve"| KB["Approved hospital knowledge (13 docs, text-embedding-3-small)"]
+    Orch -->|"verify / register / slots / book / reschedule / report / queue / escalate"| JG["JourneyGuard engine (18 states, G1-G4 guarantees)"]
+    JG -->|"idempotency key"| Hosp["Hospital gateway (mock hospital API)"]
+    JG --> PG[("PostgreSQL 16: journeys, hash-chained events, tasks")]
+    JG --> Worker["Arq worker: retries, reconciliation, sweeper"]
+    Orch --> Guard["Output guards: no unverified confirmation, no internal ids"]
+    Guard --> TTS["Smallest AI Lightning TTS (sentence streaming)"]
+    TTS --> Console
+    Orch -->|"each turn: transcript, tools, extracted details"| Board["Live call board + mock SMS/pager outbox"]
+    Esc --> Redis["Redis pub/sub jg:staff"]
+    Board --> Redis
+    Redis -->|"WS /ws/staff"| Staff["Staff dashboard: Live Calls, urgent banner, journeys, audit"]
+    Staff -->|"acknowledge / take over / resolve"| JG
 ```
 
 ---
@@ -40,6 +46,9 @@ flowchart LR
 | **Clinical Safety & Triage Lock** | Deterministic `ClinicalSafetyCircuitBreaker` | Runs before LLM tool loops on EN/HI/Hinglish red flags; enforces no-diagnosis refusal and single-tx `ESCALATED`. |
 | **State Machine & Truth Ladder** | Deterministic PostgreSQL 16 + FastAPI | Sole authority for `APPOINTMENT_CONFIRMED`, 4-layer idempotency, Arq retry workers, and SHA-256 hash-chained `journey_events`. |
 | **Voice Synthesis (TTS)** | Smallest AI `lightning-v3.1` (`chinmayi`) | Speaks verified template outputs and bilingual guidance; supports immediate user barge-in. |
+| **Caller Identity Gate** | Deterministic (orchestrator + `/patients?phone=`) | Callers start unverified. Record-touching tools require phone **and** name to match, or a new registration; names must have been spoken by the caller; 3 failed attempts lock verification. A patient ID alone is never accepted. |
+| **Action Routing & Output Guards** | Deterministic (orchestrator) | Forces the verify / register / book / reschedule tool when the caller's words require it, refuses slots that ignore the requested day/time, and strips internal ids and redaction placeholders from every reply. |
+| **Human Oversight** | Front-desk staff via `/journeyguard/staff` | Every call is visible live with transcript, actions and extracted details; emergencies and handoffs page the desk; staff acknowledge, take over, resume or close. |
 
 ---
 
