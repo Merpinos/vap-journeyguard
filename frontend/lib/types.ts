@@ -294,3 +294,85 @@ export interface VoiceTurnResponse {
   ai_boundary: { ai_components: string[]; deterministic_components: string[] };
   latencies_ms: Record<string, number>;
 }
+
+export interface AutoRunAllResponse {
+  all_passed: boolean;
+  runs: Array<SimulationRun & { journey_code?: string }>;
+}
+
+export interface HospitalSlotItem {
+  slot_id: string;
+  doctor_id: string;
+  doctor_name: string;
+  department: string;
+  starts_at: string;
+  display_time_ist?: string;
+  time_12h?: string;
+  time_24h?: string;
+  date_ist?: string;
+  status: "OPEN" | "BOOKED" | string;
+}
+
+export interface PatientDirectoryItem {
+  patient_id: string;
+  full_name: string;
+  phone: string | null;
+  language: string;
+  journey_id: string | null;
+  journey_code: string | null;
+  state: string | null;
+  needs_human: boolean;
+  is_synthetic: boolean;
+}
+
+export interface PatientDbRecord {
+  patient: {
+    patient_id: string;
+    full_name: string;
+    phone: string | null;
+    language: string;
+  };
+  journey: JourneySummary | null;
+  all_journeys: JourneySummary[];
+  appointment_requests: Array<{
+    request_id: string;
+    kind: string;
+    doctor_id: string;
+    doctor_name?: string | null;
+    department?: string | null;
+    slot_id: string;
+    display_time_ist?: string | null;
+    status: string;
+    verified: boolean;
+    hospital_appointment_id: string | null;
+    verification_source: string | null;
+    created_at: string;
+  }>;
+  checkpoints: Array<{
+    checkpoint_id: string;
+    seq: number;
+    kind: string;
+    state: string;
+    verified: boolean;
+    data: Record<string, unknown>;
+    created_at: string;
+  }>;
+  lab_reports: Array<{
+    report_id?: string;
+    link_id?: string;
+    hospital_report_id?: string;
+    test_name: string;
+    status: string;
+    ready_at: string | null;
+  }>;
+  hospital_appointments: Array<{
+    appointment_id: string;
+    doctor_id: string;
+    doctor_name: string;
+    department: string;
+    slot_id: string;
+    status: string;
+    created_at: string;
+  }>;
+  storage_tables: Record<string, string>;
+}

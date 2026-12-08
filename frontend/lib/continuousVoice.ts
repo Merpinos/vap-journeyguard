@@ -46,26 +46,84 @@ function arrayBufferToBase64(buf: ArrayBuffer): string {
   return btoa(binary);
 }
 
+function base64ToArrayBuffer(b64: string): ArrayBuffer {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return bytes.buffer;
+}
+
+function sampleFiveBands(analyser: AnalyserNode): number[] {
+  const bins = new Uint8Array(analyser.frequencyBinCount);
+  analyser.getByteFrequencyData(bins);
+  const usable = Math.max(5, Math.min(bins.length, 25));
+  const step = Math.max(1, Math.floor(usable / 5));
+  const out: number[] = [];
+  for (let b = 0; b < 5; b++) {
+    let sum = 0;
+    const start = b * step;
+    const end = b === 4 ? usable : start + step;
+    for (let i = start; i < end; i++) {
+      sum += bins[i] || 0;
+    }
+    const avg = sum / Math.max(1, end - start);
+    out.push(Math.min(1, avg / 185));
+  }
+  return out;
+}
+
 export class ChunkedAudioPlayer {
   private queue: string[] = [];
   private currentAudio: HTMLAudioElement | null = null;
+  private currentSource: AudioBufferSourceNode | null = null;
+  private ctx: AudioContext | null = null;
+  private analyser: AnalyserNode | null = null;
+  private rafId: number | null = null;
+  private fallbackBarTimer: ReturnType<typeof setInterval> | null = null;
   private isPlaying = false;
   private onPlayingChange?: (playing: boolean) => void;
+  private onBars?: (bars: number[]) => void;
 
-  constructor(onPlayingChange?: (playing: boolean) => void) {
+  constructor(onPlayingChange?: (playing: boolean) => void, onBars?: (bars: number[]) => void) {
     this.onPlayingChange = onPlayingChange;
+    this.onBars = onBars;
   }
 
   enqueue(wavBase64: string): void {
     if (!wavBase64) return;
     this.queue.push(wavBase64);
     if (!this.isPlaying) {
-      this.playNext();
+      void this.playNext();
     }
+  }
+
+  private stopVisualLoop(): void {
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    if (this.fallbackBarTimer !== null) {
+      clearInterval(this.fallbackBarTimer);
+      this.fallbackBarTimer = null;
+    }
+    this.onBars?.([0, 0, 0, 0, 0]);
   }
 
   stopAll(): void {
     this.queue = [];
+    this.stopVisualLoop();
+    if (this.currentSource) {
+      try {
+        this.currentSource.onended = null;
+        this.currentSource.stop();
+        this.currentSource.disconnect();
+      } catch {
+        // ignore stop errors
+      }
+      this.currentSource = null;
+    }
     if (this.currentAudio) {
       this.currentAudio.onended = null;
       this.currentAudio.onerror = null;
@@ -79,9 +137,10 @@ export class ChunkedAudioPlayer {
     }
   }
 
-  private playNext(): void {
+  private async playNext(): Promise<void> {
     const nextB64 = this.queue.shift();
     if (!nextB64) {
+      this.stopVisualLoop();
       if (this.isPlaying) {
         this.isPlaying = false;
         this.onPlayingChange?.(false);
@@ -94,23 +153,81 @@ export class ChunkedAudioPlayer {
       this.onPlayingChange?.(true);
     }
 
+    const AudioCtx =
+      typeof window !== "undefined"
+        ? window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+        : undefined;
+
+    if (AudioCtx) {
+      try {
+        if (!this.ctx || this.ctx.state === "closed") {
+          this.ctx = new AudioCtx();
+        }
+        if (this.ctx.state === "suspended") {
+          await this.ctx.resume();
+        }
+        if (typeof this.ctx.decodeAudioData === "function" && typeof this.ctx.createAnalyser === "function") {
+          const decoded = await this.ctx.decodeAudioData(base64ToArrayBuffer(nextB64));
+          const source = this.ctx.createBufferSource();
+          source.buffer = decoded;
+          const analyser = this.ctx.createAnalyser();
+          analyser.fftSize = 64;
+          analyser.smoothingTimeConstant = 0.65;
+          source.connect(analyser);
+          analyser.connect(this.ctx.destination);
+          this.analyser = analyser;
+          this.currentSource = source;
+
+          const tick = () => {
+            if (this.currentSource !== source || !this.analyser) return;
+            this.onBars?.(sampleFiveBands(this.analyser));
+            this.rafId = requestAnimationFrame(tick);
+          };
+          this.rafId = requestAnimationFrame(tick);
+
+          source.onended = () => {
+            if (this.currentSource === source) {
+              this.currentSource = null;
+              this.stopVisualLoop();
+              void this.playNext();
+            }
+          };
+          source.start(0);
+          return;
+        }
+      } catch {
+        this.stopVisualLoop();
+      }
+    }
+
     const audio = new Audio(`data:audio/wav;base64,${nextB64}`);
     this.currentAudio = audio;
+    if (this.onBars) {
+      let step = 0;
+      this.fallbackBarTimer = setInterval(() => {
+        step += 0.55;
+        this.onBars?.([0, 1, 2, 3, 4].map((i) => 0.35 + 0.55 * Math.abs(Math.sin(step + i * 0.8))));
+      }, 90);
+    }
     audio.onended = () => {
       if (this.currentAudio === audio) {
         this.currentAudio = null;
-        this.playNext();
+        this.stopVisualLoop();
+        void this.playNext();
       }
     };
     audio.onerror = () => {
       if (this.currentAudio === audio) {
         this.currentAudio = null;
-        this.playNext();
+        this.stopVisualLoop();
+        void this.playNext();
       }
     };
     void audio.play().catch(() => {
       this.currentAudio = null;
-      this.playNext();
+      this.stopVisualLoop();
+      void this.playNext();
     });
   }
 }
@@ -120,12 +237,14 @@ export interface ContinuousVadCallbacks {
   onBargeIn?: () => void;
   onUtteranceReady: (wavBase64: string) => void;
   onVolumeLevel?: (rmsNormalized: number) => void;
+  onBars?: (bars: number[]) => void;
 }
 
 export class ContinuousVadSession {
   private stream: MediaStream | null = null;
   private ctx: AudioContext | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
+  private analyser: AnalyserNode | null = null;
   private processor: ScriptProcessorNode | null = null;
 
   private muted = false;
@@ -174,11 +293,18 @@ export class ContinuousVadSession {
       (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     this.ctx = new AudioCtx({ sampleRate: 16000 });
     this.source = this.ctx.createMediaStreamSource(this.stream);
+    if (typeof this.ctx.createAnalyser === "function") {
+      this.analyser = this.ctx.createAnalyser();
+      this.analyser.fftSize = 64;
+      this.analyser.smoothingTimeConstant = 0.6;
+      this.source.connect(this.analyser);
+    }
     this.processor = this.ctx.createScriptProcessor(1024, 1, 1);
 
     this.processor.onaudioprocess = (ev) => {
       if (this.muted) {
         this.callbacks.onVolumeLevel?.(0);
+        this.callbacks.onBars?.([0, 0, 0, 0, 0]);
         return;
       }
 
@@ -188,7 +314,15 @@ export class ContinuousVadSession {
         sumSq += input[i] * input[i];
       }
       const rms = Math.sqrt(sumSq / input.length);
-      this.callbacks.onVolumeLevel?.(Math.min(1, rms * 10));
+      const norm = Math.min(1, rms * 10);
+      this.callbacks.onVolumeLevel?.(norm);
+      if (this.callbacks.onBars) {
+        if (this.analyser) {
+          this.callbacks.onBars(sampleFiveBands(this.analyser));
+        } else {
+          this.callbacks.onBars([norm * 0.55, norm * 0.85, norm, norm * 0.85, norm * 0.55]);
+        }
+      }
 
       // Keep rolling pre-roll of last 6 frames (~384ms at 16kHz / 1024)
       if (!this.capturing) {
@@ -271,6 +405,7 @@ export class ContinuousVadSession {
     this.preRoll = [];
     try {
       this.processor?.disconnect();
+      this.analyser?.disconnect();
       this.source?.disconnect();
     } catch {
       // ignore disconnect errors
@@ -279,7 +414,9 @@ export class ContinuousVadSession {
     if (this.ctx && this.ctx.state !== "closed") {
       void this.ctx.close();
     }
+    this.callbacks.onBars?.([0, 0, 0, 0, 0]);
     this.processor = null;
+    this.analyser = null;
     this.source = null;
     this.stream = null;
     this.ctx = null;

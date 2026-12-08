@@ -33,6 +33,81 @@ describe("PS 01 Voice Receptionist Console & Accessibility", () => {
           { status: 200 }
         );
       }
+      if (url.endsWith("/patients")) {
+        return new Response(
+          JSON.stringify({
+            items: [
+              {
+                patient_id: "PAT-1001",
+                full_name: "Aarav Sharma",
+                phone: "0000000001",
+                language: "en",
+                journey_id: "11111111-1111-1111-1111-111111111111",
+                journey_code: "JRN-1001",
+                state: "REGISTERED",
+                needs_human: false,
+                is_synthetic: true,
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("/patients/PAT-1001/record")) {
+        return new Response(
+          JSON.stringify({
+            patient: {
+              patient_id: "PAT-1001",
+              full_name: "Aarav Sharma",
+              phone: "0000000001",
+              language: "en",
+            },
+            journey: {
+              journey_id: "11111111-1111-1111-1111-111111111111",
+              journey_code: "JRN-1001",
+              patient_id: "PAT-1001",
+              state: "REGISTERED",
+              last_verified_state: "REGISTERED",
+              resume_state: null,
+              version: 1,
+              language: "en",
+              is_synthetic: true,
+              needs_human: false,
+              opened_at: "2026-12-08T10:00:00Z",
+              updated_at: "2026-12-08T10:00:00Z",
+            },
+            all_journeys: [],
+            appointment_requests: [],
+            checkpoints: [],
+            lab_reports: [{ report_id: "LAB-3001", test_name: "CBC", status: "PENDING", ready_at: null }],
+            hospital_appointments: [],
+            storage_tables: {
+              patient: "public.patients",
+              journey: "journeyguard.patient_journeys",
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("/slots")) {
+        return new Response(
+          JSON.stringify({
+            slots: [
+              {
+                slot_id: "SLOT-201-B",
+                doctor_id: "DOC-201",
+                doctor_name: "Dr. Priya Sharma",
+                department: "General Medicine",
+                starts_at: "2026-12-09T05:30:00Z",
+                display_time_ist: "09 Dec 2026, 11:00 AM IST",
+                time_12h: "11:00 AM",
+                status: "OPEN",
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
       if (url.endsWith("/voice/turn")) {
         return new Response(
           JSON.stringify({
@@ -68,6 +143,10 @@ describe("PS 01 Voice Receptionist Console & Accessibility", () => {
 
     expect(screen.getByRole("button", { name: /Start Live Call/i })).toBeInTheDocument();
     expect(screen.getByText(/Hands-Free Continuous Voice Mode/i)).toBeInTheDocument();
+    expect(screen.getByTestId("waveform-bar-0")).toBeInTheDocument();
+    expect(screen.getByTestId("waveform-bar-4")).toBeInTheDocument();
+    expect(await screen.findByText(/Dr\. Priya Sharma/)).toBeInTheDocument();
+    expect(screen.getByText(/Aarav Sharma \(PAT-1001\)/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByText(/Demo Shortcuts & Keyboard Fallback/i));
     fireEvent.click(screen.getByRole("button", { name: /2\. Hinglish Prep/i }));

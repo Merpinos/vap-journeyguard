@@ -1,9 +1,15 @@
 [
   {
     "doc_id": "KB-DOC-CARDIOLOGY",
-    "title": "Cardiology Department & Dr. A. Patel OPD Schedule",
+    "title": "Cardiology Department & Dr. Arjun Patel (Dr. A. Patel) OPD Schedule",
     "category": "doctors",
-    "content": "Cardiology OPD is on Floor 2, Wing B. Dr. A. Patel (DOC-200) consults Tuesday to Saturday, 9:30 AM to 1:30 PM. Patients should arrive 15 minutes early and carry prior prescriptions or ECG strips."
+    "content": "Cardiology OPD is on Floor 2, Wing B. Dr. Arjun Patel (Dr. A. Patel, DOC-200) consults Tuesday to Saturday, 9:30 AM to 4:30 PM. Patients should arrive 15 minutes early and carry prior prescriptions or ECG strips."
+  },
+  {
+    "doc_id": "KB-DOC-DIRECTORY",
+    "title": "Hospital Departments & Senior Indian Consultants Directory",
+    "category": "doctors",
+    "content": "Our 10 specialty OPD departments and senior doctors are: Cardiology — Dr. Arjun Patel (DOC-200, Floor 2 Wing B); General Medicine — Dr. Priya Sharma (DOC-201, Floor 1 Wing A); Orthopedics — Dr. Rajesh Nair (DOC-202, Floor 2 Wing A); Pediatrics — Dr. Meera Iyer (DOC-203, Floor 1 Wing C); Dermatology — Dr. Vikram Deshmukh (DOC-204, Floor 3 Wing A); ENT — Dr. Ananya Kulkarni (DOC-205, Floor 3 Wing B); Neurology — Dr. Siddharth Verma (DOC-206, Floor 4 Wing A); Gynecology — Dr. Kavita Joshi (DOC-207, Floor 2 Wing C); Ophthalmology — Dr. Rohan Chatterjee (DOC-208, Floor 3 Wing C); Gastroenterology — Dr. Deepika Menon (DOC-209, Floor 4 Wing B)."
   },
   {
     "doc_id": "KB-PREP-FASTING-BLOOD",

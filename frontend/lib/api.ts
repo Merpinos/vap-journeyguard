@@ -1,10 +1,14 @@
 import type {
   AuditEventItem,
+  AutoRunAllResponse,
   DbSnapshot,
   EscalationItem,
+  HospitalSlotItem,
   JourneySummary,
   OverviewData,
   PassportData,
+  PatientDbRecord,
+  PatientDirectoryItem,
   RecoveryLogItem,
   SimulationRun,
   SimulationScenario,
@@ -119,6 +123,14 @@ export const jgApi = {
       { method: "POST" },
       "judge"
     ),
+  autoRunScenario: (scenario_code: string) =>
+    apiFetch<SimulationRun & { journey_code?: string }>(
+      "/simulation/auto-run",
+      { method: "POST", body: JSON.stringify({ scenario_code }) },
+      "judge"
+    ),
+  autoRunAllScenarios: () =>
+    apiFetch<AutoRunAllResponse>("/simulation/auto-run-all", { method: "POST" }, "judge"),
   getDbSnapshot: (runId: string) =>
     apiFetch<DbSnapshot>(`/simulation/runs/${runId}/db-snapshot`, {}, "judge"),
   getPassportByCode: (journeyCode: string, role: "patient" | "staff" = "patient") =>
@@ -199,4 +211,14 @@ export const jgApi = {
       { method: "POST", body: JSON.stringify(body) },
       "staff"
     ),
+  listPatients: () => apiFetch<{ items: PatientDirectoryItem[] }>("/patients", {}, "staff"),
+  getPatientRecord: (patientId: string) =>
+    apiFetch<PatientDbRecord>(`/patients/${encodeURIComponent(patientId)}/record`, {}, "staff"),
+  listSlots: (params?: { department?: string; only_open?: boolean }) => {
+    const qs = new URLSearchParams();
+    if (params?.department) qs.set("department", params.department);
+    if (params?.only_open) qs.set("only_open", "true");
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiFetch<{ slots: HospitalSlotItem[] }>(`/slots${suffix}`, {}, "staff");
+  },
 };

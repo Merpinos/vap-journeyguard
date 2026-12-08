@@ -241,3 +241,89 @@ async def test_phase12_streaming_orchestrator_events_and_ws_protocol(harness, mo
                 ws.send_json({"type": "hangup"})
     finally:
         await cleanup_isolated_patient(pat_id, slot_id, report_id)
+
+
+@pytest.mark.asyncio
+async def test_phase13_indian_slots_fuzzy_booking_patient_record_and_autorun(harness, monkeypatch):
+    """
+    Verifies enriched 10-department Indian doctors/IST slots, fuzzy voice slot booking,
+    PostgreSQL stored patient record inspection, and Simulation Lab auto-run scenarios.
+    """
+    import asyncpg
+    from app.mock_hospital.seed import _asyncpg_dsn, run_seed
+
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "")
+    monkeypatch.setattr(settings, "SMALLEST_API_KEY", "")
+
+    await run_seed()
+
+    staff_hdrs = harness.headers(role="staff")
+    judge_hdrs = harness.headers(role="judge")
+
+    # 1. Verify IST-formatted Indian doctors directory across departments
+    slots_r = await harness.client.get("/api/jg/v1/slots", headers=staff_hdrs)
+    assert slots_r.status_code == 200
+    all_slots = slots_r.json()["slots"]
+    depts = {s["department"] for s in all_slots}
+    assert {"Cardiology", "General Medicine", "Orthopedics", "Pediatrics", "Dermatology"}.issubset(depts)
+    sample_priya = next((s for s in all_slots if s["slot_id"] == "SLOT-201-B"), None)
+    assert sample_priya is not None
+    assert "Priya Sharma" in sample_priya["doctor_name"]
+    assert "IST" in (sample_priya.get("display_time_ist") or "")
+
+    # 2. Register patient and fuzzy-book Dr. Priya Sharma at 11:00 AM
+    reg = await harness.client.post(
+        "/api/jg/v1/patients/register",
+        json={"full_name": "Kavita Demo", "phone": "9999911111", "language": "en", "is_synthetic": True},
+        headers=staff_hdrs,
+    )
+    assert reg.status_code == 201
+    pat_id = reg.json()["patient_id"]
+    jid = reg.json()["journey_id"]
+
+    try:
+        turn = await harness.client.post(
+            "/api/jg/v1/voice/turn",
+            json={
+                "utterance": "Please book an appointment with Dr. Priya Sharma at 11:00 AM.",
+                "patient_id": pat_id,
+                "journey_id": jid,
+                "session_id": f"sess-fuzzy-{pat_id}",
+                "synthesize_audio": False,
+            },
+            headers=staff_hdrs,
+        )
+        assert turn.status_code == 200
+        tdata = turn.json()
+        assert tdata["journey_state"] == "APPOINTMENT_CONFIRMED"
+        book_tc = next(tc for tc in tdata["tool_calls"] if tc["name"] == "book_appointment")
+        assert book_tc["result"]["verified"] is True
+        assert book_tc["result"]["slot_id"] == "SLOT-201-B"
+
+        # 3. Verify GET /patients/{id}/record returns stored PostgreSQL tables + confirmed booking
+        rec = await harness.client.get(f"/api/jg/v1/patients/{pat_id}/record", headers=staff_hdrs)
+        assert rec.status_code == 200
+        rdata = rec.json()
+        assert rdata["patient"]["patient_id"] == pat_id
+        assert rdata["journey"]["state"] == "APPOINTMENT_CONFIRMED"
+        assert rdata["storage_tables"]["appointments"].startswith("journeyguard.appointment_requests")
+        assert any(a["slot_id"] == "SLOT-201-B" and a["verified"] for a in rdata["appointment_requests"])
+    finally:
+        await cleanup_isolated_patient(pat_id, "NO-SLOT", "NO-REP")
+        conn = await asyncpg.connect(_asyncpg_dsn(settings.ADMIN_DATABASE_URL))
+        try:
+            await conn.execute("UPDATE mock_hospital.slots SET status = 'OPEN' WHERE slot_id = 'SLOT-201-B'")
+        finally:
+            await conn.close()
+
+    # 4. Verify Simulation Lab 1-click auto-run passes all assertions cleanly
+    for sc in ("CALL_DROP", "REPORT_DELAY"):
+        ar = await harness.client.post(
+            "/api/jg/v1/simulation/auto-run",
+            json={"scenario_code": sc},
+            headers=judge_hdrs,
+        )
+        assert ar.status_code == 201
+        adata = ar.json()
+        assert adata["assertions"]
+        assert all(a["passed"] for a in adata["assertions"]), adata

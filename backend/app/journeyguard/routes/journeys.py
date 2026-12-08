@@ -1,15 +1,17 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 from typing import Any
 from uuid import UUID, uuid4
 
 import asyncpg
 from fastapi import APIRouter, Depends, Query, Response
+from sqlalchemy import select
 
 from app.journeyguard.config import settings
 from app.journeyguard.deps.auth import Actor, assert_journey_access, require_roles
 from app.journeyguard.deps.services import get_booking_service, get_gateway, get_uow_factory
 from app.journeyguard.gateways.hospital_gateway import HospitalGateway
+from app.journeyguard.models import Patient, PatientJourney
 from app.journeyguard.schemas.errors import Forbidden, InvalidTransition, NotFound, ValidationErrorJG
 from app.journeyguard.schemas.journeys import (
     CheckpointIn,
@@ -119,6 +121,29 @@ async def register_patient(
         }
 
 
+IST_TZ = timezone(timedelta(hours=5, minutes=30))
+
+
+def _enrich_slot_ist(slot: dict[str, Any]) -> dict[str, Any]:
+    out = dict(slot)
+    raw = out.get("starts_at")
+    if raw:
+        try:
+            dt = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+            dt_ist = dt.astimezone(IST_TZ)
+            out["display_time_ist"] = dt_ist.strftime("%d %b %Y, %I:%M %p IST")
+            out["time_12h"] = dt_ist.strftime("%I:%M %p").lstrip("0")
+            out["time_24h"] = dt_ist.strftime("%H:%M")
+            out["date_ist"] = dt_ist.strftime("%Y-%m-%d")
+        except ValueError:
+            pass
+    return out
+
+
+def _asyncpg_admin_dsn() -> str:
+    return settings.ADMIN_DATABASE_URL.replace("postgresql+asyncpg://", "postgresql://")
+
+
 @router.get("/slots")
 async def list_available_slots(
     doctor_id: str | None = None,
@@ -127,14 +152,219 @@ async def list_available_slots(
     actor: Actor = Depends(require_roles("patient", "caregiver", "voice_agent", "staff", "admin", "judge")),
     gateway: HospitalGateway = Depends(get_gateway),
 ) -> dict[str, Any]:
-    """Fetch doctor appointment slots via HospitalGateway."""
-    slots = await gateway.list_slots(doctor_id=doctor_id)
+    """Fetch doctor appointment slots via HospitalGateway with IST formatting."""
+    slots = [_enrich_slot_ist(s) for s in await gateway.list_slots(doctor_id=doctor_id)]
     if department:
         dept_l = department.strip().lower()
         slots = [s for s in slots if dept_l in str(s.get("department", "")).lower()]
     if only_open:
         slots = [s for s in slots if s.get("status") == "OPEN"]
     return {"slots": slots}
+
+
+@router.get("/patients")
+async def list_patients(
+    limit: int = Query(default=50, le=100),
+    actor: Actor = Depends(require_roles("patient", "caregiver", "voice_agent", "staff", "admin", "judge")),
+    uow_factory: UnitOfWorkFactory = Depends(get_uow_factory),
+) -> dict[str, Any]:
+    """List patients and their active/latest JourneyGuard state for UI identity switching."""
+    async with uow_factory() as uow:
+        p_rows = (
+            await uow.session.execute(
+                select(Patient).order_by(Patient.patient_id.asc()).limit(limit)
+            )
+        ).scalars().all()
+        items: list[dict[str, Any]] = []
+        for pat in p_rows:
+            j = await uow.journeys.get_active_for_patient(pat.patient_id)
+            if j is None:
+                j_rows = (
+                    await uow.session.execute(
+                        select(PatientJourney)
+                        .where(PatientJourney.patient_id == pat.patient_id)
+                        .order_by(PatientJourney.opened_at.desc())
+                        .limit(1)
+                    )
+                ).scalars().all()
+                j = j_rows[0] if j_rows else None
+            if j is not None:
+                try:
+                    assert_journey_access(actor, j)
+                except Forbidden:
+                    continue
+            items.append(
+                {
+                    "patient_id": pat.patient_id,
+                    "full_name": pat.full_name,
+                    "phone": pat.phone,
+                    "language": pat.language,
+                    "journey_id": str(j.journey_id) if j else None,
+                    "journey_code": j.journey_code if j else None,
+                    "state": j.state if j else None,
+                    "needs_human": bool(j.needs_human) if j else False,
+                    "is_synthetic": bool(j.is_synthetic) if j else False,
+                }
+            )
+        return {"items": items}
+
+
+@router.get("/patients/{patient_id}/record")
+async def get_patient_record(
+    patient_id: str,
+    actor: Actor = Depends(require_roles("patient", "caregiver", "voice_agent", "staff", "admin", "judge")),
+    uow_factory: UnitOfWorkFactory = Depends(get_uow_factory),
+    gateway: HospitalGateway = Depends(get_gateway),
+) -> dict[str, Any]:
+    """Return the complete PostgreSQL stored record for a patient across schemas."""
+    async with uow_factory() as uow:
+        pat = await uow.patients.get_patient(patient_id)
+        if pat is None:
+            raise NotFound("Patient not found")
+        j_rows = (
+            await uow.session.execute(
+                select(PatientJourney)
+                .where(PatientJourney.patient_id == patient_id)
+                .order_by(PatientJourney.opened_at.desc())
+            )
+        ).scalars().all()
+        if not j_rows and actor.role in ("patient", "caregiver") and actor.sub != patient_id:
+            raise Forbidden("Cannot access another patient's record")
+        for jr in j_rows:
+            assert_journey_access(actor, jr)
+
+        active_j = next((jr for jr in j_rows if jr.closed_at is None), None) or (j_rows[0] if j_rows else None)
+        slots = [_enrich_slot_ist(s) for s in await gateway.list_slots()]
+        slot_by_id = {s["slot_id"]: s for s in slots}
+
+        req_items: list[dict[str, Any]] = []
+        checkpoint_items: list[dict[str, Any]] = []
+        report_links: list[dict[str, Any]] = []
+
+        if active_j is not None:
+            from app.journeyguard.models import AppointmentRequest, JourneyCheckpoint
+
+            r_rows = (
+                await uow.session.execute(
+                    select(AppointmentRequest)
+                    .where(AppointmentRequest.journey_id == active_j.journey_id)
+                    .order_by(AppointmentRequest.created_at.desc())
+                )
+            ).scalars().all()
+            for r in r_rows:
+                slot_meta = slot_by_id.get(r.slot_id, {})
+                req_items.append(
+                    {
+                        "request_id": str(r.request_id),
+                        "kind": r.kind,
+                        "doctor_id": r.doctor_id,
+                        "doctor_name": slot_meta.get("doctor_name"),
+                        "department": slot_meta.get("department"),
+                        "slot_id": r.slot_id,
+                        "display_time_ist": slot_meta.get("display_time_ist"),
+                        "status": r.status,
+                        "verified": r.verified,
+                        "hospital_appointment_id": r.hospital_appointment_id,
+                        "verification_source": r.verification_source,
+                        "created_at": r.created_at.isoformat(),
+                    }
+                )
+
+            c_rows = (
+                await uow.session.execute(
+                    select(JourneyCheckpoint)
+                    .where(JourneyCheckpoint.journey_id == active_j.journey_id)
+                    .order_by(JourneyCheckpoint.seq.desc())
+                    .limit(10)
+                )
+            ).scalars().all()
+            checkpoint_items = [
+                {
+                    "checkpoint_id": str(c.checkpoint_id),
+                    "seq": c.seq,
+                    "kind": c.kind,
+                    "state": c.state,
+                    "verified": c.verified,
+                    "data": c.data,
+                    "created_at": c.created_at.isoformat(),
+                }
+                for c in c_rows
+            ]
+
+            l_rows = await uow.reports.list_for_journey(active_j.journey_id)
+            report_links = [
+                {
+                    "link_id": str(lr.link_id),
+                    "hospital_report_id": lr.hospital_report_id,
+                    "test_name": lr.test_name,
+                    "status": lr.status,
+                    "ready_at": lr.ready_at.isoformat() if lr.ready_at else None,
+                }
+                for lr in l_rows
+            ]
+
+    mock_reports: list[dict[str, Any]] = []
+    mock_appointments: list[dict[str, Any]] = []
+    try:
+        conn = await asyncpg.connect(_asyncpg_admin_dsn())
+        try:
+            rep_rows = await conn.fetch(
+                "SELECT report_id, test_name, status, ready_at FROM mock_hospital.lab_reports WHERE patient_id = $1 ORDER BY report_id",
+                patient_id,
+            )
+            mock_reports = [
+                {
+                    "report_id": r["report_id"],
+                    "test_name": r["test_name"],
+                    "status": r["status"],
+                    "ready_at": r["ready_at"].isoformat() if r["ready_at"] else None,
+                }
+                for r in rep_rows
+            ]
+            apt_rows = await conn.fetch(
+                "SELECT a.appointment_id, a.doctor_id, d.name AS doctor_name, d.department, a.slot_id, a.status, a.created_at "
+                "FROM mock_hospital.appointments a JOIN mock_hospital.doctors d ON d.doctor_id = a.doctor_id "
+                "WHERE a.patient_id = $1 ORDER BY a.created_at DESC",
+                patient_id,
+            )
+            mock_appointments = [
+                {
+                    "appointment_id": r["appointment_id"],
+                    "doctor_id": r["doctor_id"],
+                    "doctor_name": r["doctor_name"],
+                    "department": r["department"],
+                    "slot_id": r["slot_id"],
+                    "status": r["status"],
+                    "created_at": r["created_at"].isoformat(),
+                }
+                for r in apt_rows
+            ]
+        finally:
+            await conn.close()
+    except Exception:
+        pass
+
+    return {
+        "patient": {
+            "patient_id": pat.patient_id,
+            "full_name": pat.full_name,
+            "phone": pat.phone,
+            "language": pat.language,
+        },
+        "journey": _serialize_journey(active_j) if active_j else None,
+        "all_journeys": [_serialize_journey(jr) for jr in j_rows],
+        "appointment_requests": req_items,
+        "checkpoints": checkpoint_items,
+        "lab_reports": mock_reports or report_links,
+        "hospital_appointments": mock_appointments,
+        "storage_tables": {
+            "patient": "public.patients",
+            "journey": "journeyguard.patient_journeys",
+            "appointments": "journeyguard.appointment_requests + mock_hospital.appointments",
+            "checkpoints": "journeyguard.journey_checkpoints",
+            "lab_reports": "mock_hospital.lab_reports + journeyguard.lab_report_links",
+        },
+    }
 
 
 @router.get("/journeys")

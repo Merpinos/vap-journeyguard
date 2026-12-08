@@ -1,6 +1,6 @@
 "use client";
 
-import { Play, RotateCcw } from "lucide-react";
+import { CheckCheck, Play, RotateCcw, Zap } from "lucide-react";
 import type { JourneySummary, SimulationScenario } from "@/lib/types";
 
 interface RunSetupBarProps {
@@ -13,6 +13,8 @@ interface RunSetupBarProps {
   onSelectJourney: (id: string) => void;
   onSelectScenario: (code: string) => void;
   onStart: () => void;
+  onAutoRun?: () => void;
+  onAutoRunAll?: () => void;
   onRequestReset: () => void;
 }
 
@@ -26,6 +28,8 @@ export function RunSetupBar({
   onSelectJourney,
   onSelectScenario,
   onStart,
+  onAutoRun,
+  onAutoRunAll,
   onRequestReset,
 }: RunSetupBarProps) {
   return (
@@ -77,26 +81,52 @@ export function RunSetupBar({
           </select>
         </div>
 
-        <div className="flex flex-wrap gap-2 pt-1">
-          <button
-            type="button"
-            disabled={busy || !selectedJourneyId}
-            onClick={onStart}
-            className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-lg bg-[#123A6B] px-4 text-sm font-semibold text-white hover:bg-[#0A2540] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[#1D6FB8]"
-          >
-            <Play className="h-4 w-4" aria-hidden="true" />
-            <span>Start Simulation</span>
-          </button>
+        <div className="space-y-2 pt-1">
+          {onAutoRun && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onAutoRun}
+              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#057A55] px-4 text-sm font-semibold text-white hover:bg-[#046C4E] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[#1D6FB8]"
+            >
+              <Zap className="h-4 w-4" aria-hidden="true" />
+              <span>Auto-Run Full Scenario</span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            disabled={busy || !hasActiveRun}
-            onClick={onRequestReset}
-            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-[#D0D5DD] bg-white px-3 text-sm font-semibold text-[#101828] hover:bg-[#F3F8FD] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[#1D6FB8]"
-          >
-            <RotateCcw className="h-4 w-4" aria-hidden="true" />
-            <span>Reset</span>
-          </button>
+          {onAutoRunAll && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onAutoRunAll}
+              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-[#057A55] bg-[#ECFDF3] px-4 text-sm font-semibold text-[#046C4E] hover:bg-[#D1FAE5] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[#1D6FB8]"
+            >
+              <CheckCheck className="h-4 w-4" aria-hidden="true" />
+              <span>Run All 5 Scenarios</span>
+            </button>
+          )}
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={busy || !selectedJourneyId}
+              onClick={onStart}
+              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-lg bg-[#123A6B] px-4 text-sm font-semibold text-white hover:bg-[#0A2540] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[#1D6FB8]"
+            >
+              <Play className="h-4 w-4" aria-hidden="true" />
+              <span>Start Simulation</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={busy || !hasActiveRun}
+              onClick={onRequestReset}
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-[#D0D5DD] bg-white px-3 text-sm font-semibold text-[#101828] hover:bg-[#F3F8FD] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[#1D6FB8]"
+            >
+              <RotateCcw className="h-4 w-4" aria-hidden="true" />
+              <span>Reset</span>
+            </button>
+          </div>
         </div>
       </div>
     </section>

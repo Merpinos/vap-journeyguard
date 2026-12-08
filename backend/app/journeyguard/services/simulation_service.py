@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID, uuid4
 
+import asyncpg
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
@@ -507,3 +508,136 @@ class SimulationService:
                     for e in events
                 ],
             }
+
+    @staticmethod
+    def _asyncpg_admin_dsn() -> str:
+        return settings.ADMIN_DATABASE_URL.replace("postgresql+asyncpg://", "postgresql://")
+
+    async def auto_run_scenario(self, scenario_code: str, actor: Actor) -> dict[str, Any]:
+        """Provision a clean synthetic journey + fixtures, run all steps for scenario_code, and verify assertions."""
+        self._ensure_enabled()
+        if scenario_code not in SCENARIO_MAP:
+            raise ValidationErrorJG(f"Unknown scenario code: {scenario_code}")
+
+        tag = uuid4().hex[:6].upper()
+        pat_id = f"PAT-SIM-{tag}"
+        slot_id = f"SLOT-SIM-{tag}"
+        report_id = f"LAB-SIM-{tag}"
+        doc_id = "DOC-200"
+
+        conn = await asyncpg.connect(self._asyncpg_admin_dsn())
+        try:
+            await conn.execute(
+                "INSERT INTO public.patients (patient_id, full_name, phone, language) "
+                "VALUES ($1, $2, '0000099999', 'en') ON CONFLICT (patient_id) DO NOTHING",
+                pat_id,
+                f"Sim Patient {tag}",
+            )
+        finally:
+            await conn.close()
+
+        async with self.sim_session_factory() as sim:
+            await sim.execute(update(MockFaultConfig).values(mode="NONE", delay_ms=0, run_id=None))
+            sim.add(
+                MockSlot(
+                    slot_id=slot_id,
+                    doctor_id=doc_id,
+                    starts_at=datetime(2026, 12, 12, 10, 0, tzinfo=timezone.utc),
+                    status="OPEN",
+                )
+            )
+            sim.add(
+                MockLabReport(
+                    report_id=report_id,
+                    patient_id=pat_id,
+                    test_name="CBC",
+                    status="PENDING",
+                    ready_at=None,
+                )
+            )
+            await sim.commit()
+
+        async with self.uow() as uow:
+            j, _ = await uow.journeys.create_or_get_open(
+                patient_id=pat_id,
+                language="en",
+                is_synthetic=True,
+                initial_state="REGISTERED",
+            )
+            await uow.events.append(
+                j, "JOURNEY_CREATED", actor=actor, source="SIMULATOR", to_state="REGISTERED"
+            )
+            jid = j.journey_id
+            jcode = j.journey_code
+
+        created = await self.create_run(scenario_code, jid, "SCRIPTED", actor)
+        run_id = UUID(created["run_id"])
+
+        try:
+            if scenario_code == "CALL_DROP":
+                await self.run_action(
+                    run_id,
+                    "drop-call",
+                    {"drop_point": "after_submit", "doctor_id": doc_id, "slot_id": slot_id},
+                    actor,
+                )
+                await self.run_action(run_id, "reconnect", {}, actor)
+            elif scenario_code == "DUPLICATE_REQUEST":
+                await self.run_action(
+                    run_id, "book", {"doctor_id": doc_id, "slot_id": slot_id}, actor
+                )
+                await self.run_action(
+                    run_id,
+                    "duplicate",
+                    {"doctor_id": doc_id, "slot_id": slot_id, "concurrent": False},
+                    actor,
+                )
+            elif scenario_code == "API_FAILURE":
+                await self.inject_fault(run_id, "HOSPITAL_UNAVAILABLE", {}, actor)
+                await self.run_action(
+                    run_id, "book", {"doctor_id": doc_id, "slot_id": slot_id}, actor
+                )
+                await self.run_action(run_id, "restore-service", {}, actor)
+            elif scenario_code == "REPORT_DELAY":
+                await self.run_action(
+                    run_id, "book", {"doctor_id": doc_id, "slot_id": slot_id}, actor
+                )
+                await self.inject_fault(run_id, "LAB_REPORT_DELAY", {"report_id": report_id}, actor)
+                await self.run_action(
+                    run_id, "mark-visit-completed", {"report_id": report_id}, actor
+                )
+                await self.run_action(
+                    run_id, "request-followup", {"report_id": report_id, "doctor_id": doc_id}, actor
+                )
+                await self.run_action(run_id, "release-report", {"report_id": report_id}, actor)
+            elif scenario_code == "EMERGENCY":
+                await self.run_action(
+                    run_id,
+                    "emergency",
+                    {
+                        "slot_id": slot_id,
+                        "urgency": "EMERGENT",
+                        "concern_summary": "Severe chest pain and shortness of breath during booking",
+                    },
+                    actor,
+                )
+        finally:
+            async with self.sim_session_factory() as sim:
+                await sim.execute(update(MockFaultConfig).values(mode="NONE", delay_ms=0, run_id=None))
+                await sim.commit()
+
+        res = await self.get_run(run_id)
+        res["journey_code"] = jcode
+        return res
+
+    async def auto_run_all(self, actor: Actor) -> dict[str, Any]:
+        """Sequentially execute all 5 failure scenarios on isolated synthetic journeys."""
+        self._ensure_enabled()
+        codes = ["CALL_DROP", "DUPLICATE_REQUEST", "API_FAILURE", "REPORT_DELAY", "EMERGENCY"]
+        runs: list[dict[str, Any]] = []
+        for code in codes:
+            runs.append(await self.auto_run_scenario(code, actor))
+        all_passed = all(
+            bool(r["assertions"]) and all(a["passed"] for a in r["assertions"]) for r in runs
+        )
+        return {"all_passed": all_passed, "runs": runs}

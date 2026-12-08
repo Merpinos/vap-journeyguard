@@ -172,4 +172,122 @@ describe("FE-01 Failure Simulation Lab error handling", () => {
     // No stale success banner shown while error is active
     expect(screen.queryByText(/Passed all checks safely/i)).not.toBeInTheDocument();
   });
+
+  it("supports Auto-Run Full Scenario button cleanly", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/journeys?limit=50")) {
+        return new Response(JSON.stringify({ items: [] }), { status: 200 });
+      }
+      if (url.endsWith("/simulation/scenarios")) {
+        return new Response(
+          JSON.stringify({
+            items: [
+              {
+                code: "CALL_DROP",
+                title: "Scenario 1: Mid-Call Disconnect",
+                description: "Test",
+                default_slot_id: "SLOT-200-A",
+                default_doctor_id: "DOC-200",
+                default_report_id: "LAB-3001",
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith("/simulation/auto-run") && init?.method === "POST") {
+        return new Response(
+          JSON.stringify({
+            run_id: "33333333-3333-3333-3333-333333333333",
+            scenario_code: "CALL_DROP",
+            journey_id: "44444444-4444-4444-4444-444444444444",
+            journey_code: "JRN-SIM01",
+            status: "COMPLETED",
+            faults_active: [],
+            assertions: [{ id: "A1", label: "No dupes", passed: true, detail: "hospital_appts=1" }],
+            outcome: "Passed all checks safely.",
+            started_by: "judge",
+            started_at: "2026-12-08T10:00:00Z",
+            finished_at: "2026-12-08T10:00:01Z",
+            is_synthetic: true,
+          }),
+          { status: 201 }
+        );
+      }
+      if (url.endsWith("/simulation/runs/33333333-3333-3333-3333-333333333333")) {
+        return new Response(
+          JSON.stringify({
+            run_id: "33333333-3333-3333-3333-333333333333",
+            scenario_code: "CALL_DROP",
+            journey_id: "44444444-4444-4444-4444-444444444444",
+            status: "COMPLETED",
+            faults_active: [],
+            assertions: [{ id: "A1", label: "No dupes", passed: true, detail: "hospital_appts=1" }],
+            outcome: "Passed all checks safely.",
+            started_by: "judge",
+            started_at: "2026-12-08T10:00:00Z",
+            finished_at: "2026-12-08T10:00:01Z",
+            is_synthetic: true,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith("/db-snapshot")) {
+        return new Response(
+          JSON.stringify({
+            journey: {
+              journey_id: "44444444-4444-4444-4444-444444444444",
+              journey_code: "JRN-SIM01",
+              patient_id: "PAT-SIM-01",
+              state: "APPOINTMENT_CONFIRMED",
+              last_verified_state: "APPOINTMENT_CONFIRMED",
+              resume_state: null,
+              needs_human: false,
+              version: 2,
+              is_synthetic: true,
+            },
+            requests: [
+              {
+                request_id: "req-1",
+                kind: "INITIAL",
+                doctor_id: "DOC-200",
+                slot_id: "SLOT-SIM-01",
+                status: "CONFIRMED",
+                verified: true,
+                hospital_appointment_id: "APT-SIM-01",
+                verification_source: "HOSPITAL_API",
+                attempt_count: 1,
+                last_error_code: null,
+              },
+            ],
+            hospital: { appointments: [], request_log: [] },
+            tasks: [],
+            escalations: [],
+            recovery_logs: [],
+            events: [
+              {
+                seq: 1,
+                event_type: "APPOINTMENT_CONFIRMED",
+                from_state: "REGISTERED",
+                to_state: "APPOINTMENT_CONFIRMED",
+                actor_type: "SYSTEM",
+                source: "ORCHESTRATOR",
+                created_at: "2026-12-08T10:00:01Z",
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("{}", { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderWithQuery(<FailureSimulationLabPage />);
+    const autoBtn = await screen.findByRole("button", { name: /Auto-Run Full Scenario/i });
+    fireEvent.click(autoBtn);
+
+    expect(await screen.findByText(/A1 · PASS/i)).toBeInTheDocument();
+  });
 });
