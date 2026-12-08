@@ -266,3 +266,31 @@ export interface AuditEventItem {
   payload: Record<string, unknown>;
   created_at: string;
 }
+
+export interface VoiceStatus {
+  speech_configured: boolean;
+  llm_configured: boolean;
+  stt_provider: string;
+  tts_provider: string;
+  voice_id: string;
+  stt_language: string;
+  llm_model: string;
+  embedding_model: string;
+}
+
+export interface VoiceTurnResponse {
+  session_id: string;
+  transcript: string;
+  reply_text: string;
+  audio_wav_b64: string | null;
+  language_detected: string;
+  journey_id: string | null;
+  journey_code: string | null;
+  patient_id: string | null;
+  journey_state: string;
+  tool_calls: Array<{ name: string; args?: Record<string, unknown>; result: Record<string, unknown> }>;
+  grounded_sources: Array<{ doc_id: string; title: string; score?: number }>;
+  safety_trigger: { category: string; matched_rule: string | null; must_escalate: boolean } | null;
+  ai_boundary: { ai_components: string[]; deterministic_components: string[] };
+  latencies_ms: Record<string, number>;
+}

@@ -1,17 +1,21 @@
 from datetime import datetime, timezone
 import json
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
+import asyncpg
 from fastapi import APIRouter, Depends, Query, Response
 
+from app.journeyguard.config import settings
 from app.journeyguard.deps.auth import Actor, assert_journey_access, require_roles
-from app.journeyguard.deps.services import get_booking_service, get_uow_factory
+from app.journeyguard.deps.services import get_booking_service, get_gateway, get_uow_factory
+from app.journeyguard.gateways.hospital_gateway import HospitalGateway
 from app.journeyguard.schemas.errors import Forbidden, InvalidTransition, NotFound, ValidationErrorJG
 from app.journeyguard.schemas.journeys import (
     CheckpointIn,
     CreateJourneyIn,
     CreateSessionIn,
+    RegisterPatientIn,
     TakeoverIn,
     TemplateDeliveredIn,
 )
@@ -68,6 +72,71 @@ async def create_or_get_journey(
         return _serialize_journey(j)
 
 
+@router.post("/patients/register", status_code=201)
+async def register_patient(
+    body: RegisterPatientIn,
+    actor: Actor = Depends(require_roles("voice_agent", "staff", "admin", "judge")),
+    uow_factory: UnitOfWorkFactory = Depends(get_uow_factory),
+) -> dict[str, Any]:
+    """DEV-ONLY registration helper creating a synthetic patient in public.patients + open REGISTERED journey."""
+    patient_id = f"PAT-V-{uuid4().hex[:6].upper()}"
+    dsn = settings.ADMIN_DATABASE_URL.replace("postgresql+asyncpg://", "postgresql://")
+    conn = await asyncpg.connect(dsn)
+    try:
+        await conn.execute(
+            """
+            INSERT INTO public.patients (patient_id, full_name, phone, language)
+            VALUES ($1, $2, $3, $4)
+            """,
+            patient_id,
+            body.full_name.strip(),
+            body.phone.strip() or "0000000000",
+            body.language,
+        )
+    finally:
+        await conn.close()
+
+    async with uow_factory() as uow:
+        j, _ = await uow.journeys.create_or_get_open(
+            patient_id=patient_id,
+            language=body.language,
+            is_synthetic=body.is_synthetic,
+            initial_state="REGISTERED",
+        )
+        await uow.events.append(
+            j,
+            "JOURNEY_CREATED",
+            actor=actor,
+            source="ENGINE",
+            to_state="REGISTERED",
+            payload={"patient_id": patient_id},
+        )
+        await uow.checkpoints.save(j, kind="VERIFIED", state="REGISTERED", verification_source="STAFF")
+        return {
+            "patient_id": patient_id,
+            "full_name": body.full_name.strip(),
+            **_serialize_journey(j),
+        }
+
+
+@router.get("/slots")
+async def list_available_slots(
+    doctor_id: str | None = None,
+    department: str | None = None,
+    only_open: bool = False,
+    actor: Actor = Depends(require_roles("patient", "caregiver", "voice_agent", "staff", "admin", "judge")),
+    gateway: HospitalGateway = Depends(get_gateway),
+) -> dict[str, Any]:
+    """Fetch doctor appointment slots via HospitalGateway."""
+    slots = await gateway.list_slots(doctor_id=doctor_id)
+    if department:
+        dept_l = department.strip().lower()
+        slots = [s for s in slots if dept_l in str(s.get("department", "")).lower()]
+    if only_open:
+        slots = [s for s in slots if s.get("status") == "OPEN"]
+    return {"slots": slots}
+
+
 @router.get("/journeys")
 async def list_journeys(
     state: str | None = None,
@@ -110,6 +179,7 @@ async def get_active_journey(
         assert_journey_access(actor, j)
         esc = await uow.escalations.open_for(j.journey_id)
         open_reqs = await uow.requests.open_for_journey(j.journey_id)
+        confirmed_req = await uow.requests.latest_confirmed_for_journey(j.journey_id)
         tasks = await uow.tasks.list_for_journey(j.journey_id)
         waiting_reports = [t for t in tasks if t.task_type == "FOLLOW_UP_AFTER_REPORT" and t.status == "WAITING_DEPENDENCY"]
         prep_tasks = [t for t in tasks if t.task_type == "PREPARATION_INSTRUCTIONS" and t.status == "PENDING"]
@@ -123,6 +193,13 @@ async def get_active_journey(
         )
         out = _serialize_journey(j)
         out["next_actions"] = actions
+        if confirmed_req is not None:
+            out["confirmed_appointment"] = {
+                "request_id": str(confirmed_req.request_id),
+                "doctor_id": confirmed_req.doctor_id,
+                "slot_id": confirmed_req.slot_id,
+                "hospital_appointment_id": confirmed_req.hospital_appointment_id,
+            }
         return out
 
 

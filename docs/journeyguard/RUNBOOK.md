@@ -24,6 +24,7 @@
    - Frontend Console: `Set-Location frontend; npm run dev`
 5. Smoke-check URLs before sharing the link:
    - Overview: `http://localhost:3000/journeyguard`
+   - Voice Receptionist (Live Smallest AI + `gpt-5-nano`): `http://localhost:3000/journeyguard/voice`
    - Failure Simulation Lab: `http://localhost:3000/journeyguard/lab`
    - Patient Journey Passport: `http://localhost:3000/journey/JRN-1001`
    - Recovery Logs: `http://localhost:3000/journeyguard/logs`

@@ -1,0 +1,169 @@
+import base64
+
+import pytest
+
+from app.journeyguard.config import settings
+from app.voice_agent.speech import SmallestSpeechClient
+from tests.conftest import cleanup_isolated_patient, seed_isolated_patient_and_slot
+
+
+@pytest.mark.asyncio
+async def test_phase11_register_slots_and_voice_status_no_secrets(harness):
+    staff_hdrs = harness.headers(role="staff")
+
+    # 1. /voice/status must NEVER leak API keys
+    st = await harness.client.get("/api/jg/v1/voice/status", headers=staff_hdrs)
+    assert st.status_code == 200
+    body_str = st.text
+    if settings.SMALLEST_API_KEY:
+        assert settings.SMALLEST_API_KEY not in body_str
+    if settings.OPENAI_API_KEY:
+        assert settings.OPENAI_API_KEY not in body_str
+    assert "api_key" not in body_str.lower()
+    assert st.json()["llm_model"] == settings.OPENAI_CHAT_MODEL
+
+    # 2. /slots lists seeded cardiology slots
+    slots = await harness.client.get("/api/jg/v1/slots?department=Cardiology", headers=staff_hdrs)
+    assert slots.status_code == 200
+    slot_ids = {s["slot_id"] for s in slots.json()["slots"]}
+    assert "SLOT-200-A" in slot_ids
+
+    # 3. /patients/register creates synthetic patient + REGISTERED journey cleanly
+    reg = await harness.client.post(
+        "/api/jg/v1/patients/register",
+        json={"full_name": "Priya Nair", "phone": "9999900001", "language": "en", "is_synthetic": True},
+        headers=staff_hdrs,
+    )
+    assert reg.status_code == 201
+    reg_data = reg.json()
+    pat_id = reg_data["patient_id"]
+    jid = reg_data["journey_id"]
+    assert reg_data["state"] == "REGISTERED"
+
+    # Cleanup registered synthetic patient
+    await cleanup_isolated_patient(pat_id, "NO-SLOT", "NO-REP")
+
+
+@pytest.mark.asyncio
+async def test_phase11_voice_turn_journeys_offline_safe(harness, monkeypatch):
+    """
+    Tests /api/jg/v1/voice/turn deterministically without external network calls
+    across grounded prep Q&A, medical-advice refusal, and emergency escalation override.
+    """
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "")
+    monkeypatch.setattr(settings, "SMALLEST_API_KEY", "")
+
+    pat_id, slot_id, report_id = await seed_isolated_patient_and_slot()
+    staff_hdrs = harness.headers(role="staff")
+    try:
+        jr = await harness.client.post(
+            "/api/jg/v1/journeys",
+            json={"patient_id": pat_id, "language": "en", "is_synthetic": True},
+            headers=staff_hdrs,
+        )
+        jid = jr.json()["journey_id"]
+
+        # Turn 1: Grounded preparation query
+        t1 = await harness.client.post(
+            "/api/jg/v1/voice/turn",
+            json={
+                "utterance": "Do I need fasting before my lipid profile blood panel?",
+                "patient_id": pat_id,
+                "journey_id": jid,
+                "session_id": f"sess-{pat_id}",
+                "synthesize_audio": False,
+            },
+            headers=staff_hdrs,
+        )
+        assert t1.status_code == 200
+        d1 = t1.json()
+        assert "10 to 12 hours" in d1["reply_text"]
+        assert d1["grounded_sources"][0]["doc_id"] == "KB-PREP-FASTING-BLOOD"
+
+        # Turn 2: Clinical medical-advice boundary refusal
+        t2 = await harness.client.post(
+            "/api/jg/v1/voice/turn",
+            json={
+                "utterance": "Which antibiotic should I take for my fever?",
+                "patient_id": pat_id,
+                "journey_id": jid,
+                "session_id": f"sess-{pat_id}",
+                "synthesize_audio": False,
+            },
+            headers=staff_hdrs,
+        )
+        assert t2.status_code == 200
+        assert t2.json()["safety_trigger"]["category"] == "MEDICAL_ADVICE_REFUSAL"
+        assert "not a doctor" in t2.json()["reply_text"].lower()
+
+        # Turn 3: Urgent red-flag triggers deterministic ESCALATED transition
+        t3 = await harness.client.post(
+            "/api/jg/v1/voice/turn",
+            json={
+                "utterance": "I am having severe chest pain right now",
+                "patient_id": pat_id,
+                "journey_id": jid,
+                "session_id": f"sess-{pat_id}",
+                "synthesize_audio": False,
+            },
+            headers=staff_hdrs,
+        )
+        assert t3.status_code == 200
+        d3 = t3.json()
+        assert d3["safety_trigger"]["must_escalate"] is True
+        assert d3["journey_state"] == "ESCALATED"
+        assert "112" in d3["reply_text"]
+    finally:
+        await cleanup_isolated_patient(pat_id, slot_id, report_id)
+
+
+@pytest.mark.asyncio
+async def test_phase11_live_smallest_and_gpt5_nano_audio_roundtrip(harness):
+    """
+    Live end-to-end voice test using Smallest AI TTS -> Smallest Pulse STT -> gpt-5-nano -> Smallest TTS.
+    Skipped cleanly if API keys are absent (e.g. keyless CI).
+    """
+    if not settings.SMALLEST_API_KEY or not settings.OPENAI_API_KEY:
+        pytest.skip("SMALLEST_API_KEY or OPENAI_API_KEY not configured")
+
+    speech = SmallestSpeechClient()
+    pat_id, slot_id, report_id = await seed_isolated_patient_and_slot()
+    staff_hdrs = harness.headers(role="staff")
+
+    try:
+        jr = await harness.client.post(
+            "/api/jg/v1/journeys",
+            json={"patient_id": pat_id, "language": "en", "is_synthetic": True},
+            headers=staff_hdrs,
+        )
+        jid = jr.json()["journey_id"]
+
+        # Generate spoken caller audio using Smallest AI Lightning TTS
+        caller_wav, _ = await speech.synthesize_wav(
+            "What are the hospital OPD visiting hours on Saturday?"
+        )
+        audio_b64 = base64.b64encode(caller_wav).decode("ascii")
+
+        resp = await harness.client.post(
+            "/api/jg/v1/voice/turn",
+            json={
+                "audio_wav_b64": audio_b64,
+                "patient_id": pat_id,
+                "journey_id": jid,
+                "session_id": f"live-{pat_id}",
+                "language_hint": "en",
+                "synthesize_audio": True,
+            },
+            headers=staff_hdrs,
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert len(data["transcript"]) > 5
+        assert len(data["reply_text"]) > 10
+        assert data["audio_wav_b64"] is not None
+        out_wav = base64.b64decode(data["audio_wav_b64"])
+        assert out_wav[:4] == b"RIFF"
+        assert "stt_ms" in data["latencies_ms"]
+        assert "tts_ms" in data["latencies_ms"]
+    finally:
+        await cleanup_isolated_patient(pat_id, slot_id, report_id)

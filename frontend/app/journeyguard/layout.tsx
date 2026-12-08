@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Activity, FileClock, FlaskConical, HeartHandshake, ShieldAlert } from "lucide-react";
+import { Activity, FileClock, FlaskConical, HeartHandshake, Mic, ShieldAlert } from "lucide-react";
 import { ReactNode } from "react";
 
 const NAV_ITEMS = [
   { href: "/journeyguard", label: "Overview", icon: Activity },
+  { href: "/journeyguard/voice", label: "Voice Receptionist", icon: Mic },
   { href: "/journeyguard/lab", label: "Simulation Lab", icon: FlaskConical },
   { href: "/journey/JRN-1001", label: "Passport", icon: HeartHandshake },
   { href: "/journeyguard/logs", label: "Recovery Logs", icon: FileClock },

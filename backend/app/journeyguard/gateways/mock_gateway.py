@@ -1,4 +1,5 @@
 import asyncio
+from typing import Any
 
 import httpx
 
@@ -97,3 +98,17 @@ class MockHospitalGateway:
         if r.status_code == 404:
             return NotFound()
         return Unreachable(f"HTTP_{r.status_code}")
+
+    async def list_slots(self, doctor_id: str | None = None) -> list[dict[str, Any]]:
+        try:
+            params = {"doctor_id": doctor_id} if doctor_id else None
+            r = await self.client.get(
+                f"{self.base}/slots",
+                params=params,
+                timeout=self.timeout,
+            )
+            if r.status_code == 200:
+                return list(r.json().get("slots") or [])
+        except httpx.HTTPError:
+            pass
+        return []
