@@ -15,6 +15,8 @@ import httpx
 
 from app.journeyguard.config import settings
 from app.journeyguard.deps.auth import issue_token
+from app.journeyguard.deps.services import get_queue
+from app.voice_agent.live_calls import LiveCallBoard, live_calls
 from app.journeyguard.security.redaction import redact_text
 from app.voice_agent.knowledge_base import HospitalKnowledgeBase
 from app.voice_agent.safety import ClinicalSafetyCircuitBreaker
@@ -177,6 +179,17 @@ OPENAI_TOOLS_SCHEMA: list[dict[str, Any]] = [
     {
         "type": "function",
         "function": {
+            "name": "check_queue_status",
+            "description": (
+                "OPD queue status for the verified caller's confirmed appointment: patients booked ahead of them "
+                "with the same doctor that day and their expected turn."
+            ),
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "request_follow_up",
             "description": "Request a follow-up linked to a lab report (gates until report is READY).",
             "parameters": {
@@ -220,6 +233,44 @@ OPENAI_TOOLS_SCHEMA: list[dict[str, Any]] = [
         },
     },
 ]
+
+
+def queue_status(slots: list[dict[str, Any]], slot_id: str, *, now: datetime | None = None) -> dict[str, Any]:
+    """Queue position from the doctor's bookings that day (patients booked between now and the caller's slot)."""
+    mine = next((s for s in slots if s.get("slot_id") == slot_id), None)
+    if mine is None:
+        return {"error": True, "code": "APPOINTMENT_NOT_FOUND", "message": "Could not find the caller's slot."}
+    now_ist = (now or datetime.now(_IST)).astimezone(_IST)
+    day, my_time = str(mine.get("date_ist")), str(mine.get("time_24h"))
+    is_today = day == now_ist.strftime("%Y-%m-%d")
+    floor = now_ist.strftime("%H:%M") if is_today else "00:00"
+    ahead = [
+        s for s in slots
+        if s.get("date_ist") == day and s.get("status") != "OPEN" and s.get("slot_id") != slot_id
+        and floor <= str(s.get("time_24h")) < my_time
+    ]
+    return {
+        "doctor_name": mine.get("doctor_name"),
+        "department": mine.get("department"),
+        "appointment": f"{spoken_day_label(day, today=now_ist.date())}, {mine.get('time_12h')} IST",
+        "is_today": is_today,
+        "patients_ahead": len(ahead),
+        "say": (
+            "There is no one booked ahead of you" if not ahead
+            else f"There {'is 1 patient' if len(ahead) == 1 else f'are {len(ahead)} patients'} booked ahead of you"
+        ),
+        "note": (
+            "Estimated from today's bookings; ask them to check in at the OPD desk 15 minutes early for a token."
+            if is_today else "The OPD queue opens on the appointment day; these are the bookings before theirs that day."
+        ),
+    }
+
+
+def preference_text(st: "ConversationState", args: dict[str, Any]) -> str:
+    """The day/time the caller asked for: tool argument, this turn, or what they said earlier in the call."""
+    said_now = st.last_utterance or ""
+    earlier = "" if has_time_preference(said_now) else (st.time_preference or "")
+    return " ".join(p for p in [str(args.get("preferred_time") or ""), said_now, earlier] if p)
 
 
 def is_valid_mobile(digits: str) -> bool:
@@ -413,6 +464,7 @@ def detect_spoken_language(text: str, hint: str | None = None) -> str:
 logger = logging.getLogger(__name__)
 
 IDENTITY_REQUIRED_TOOLS = frozenset({
+    "check_queue_status",
     "get_patient_context",
     "save_intake_progress",
     "book_appointment",
@@ -469,6 +521,8 @@ class ConversationState:
     spoken_phone: str | None = None
     last_utterance: str | None = None
     journey_state: str | None = None
+    time_preference: str | None = None
+    escalation_journey_id: str | None = None
     journey_id: str | None = None
     journey_code: str | None = None
     jg_session_id: str | None = None
@@ -602,7 +656,9 @@ class VoiceReceptionistOrchestrator:
             "and offer to connect the caller to the front desk — never guess or invent hospital facts. "
             "Never answer general-knowledge or off-topic questions (trivia, geography, news, sports, coding), not even briefly or 'quickly': "
             "say you can only help with this hospital and redirect.\n"
-            "6. Never read out patient IDs, other patients' details, or internal identifiers. Never accept a patient ID alone as proof of identity.\n"
+            "6. Never read out patient IDs, other patients' details, or internal identifiers. Never accept a patient ID alone as proof of identity. "
+            "Never look up, confirm or offer to retrieve another person's appointment or records, even with claimed consent "
+            "or a family relationship: that person must call and verify themselves, or visit the front desk.\n"
             "6b. Tools run instantly: never say 'one moment' or promise to do something later — call the tool now and report its result.\n"
             "6c. When a new caller has given their full name and phone number, call `register_new_patient` immediately (language = the language they speak) "
             "without asking for confirmation, then continue with what they asked for (e.g. booking).\n"
@@ -846,6 +902,17 @@ class VoiceReceptionistOrchestrator:
             except httpx.HTTPStatusError as exc:
                 return {"error": True, "status_code": exc.response.status_code, "detail": exc.response.text}
 
+        if name == "check_queue_status":
+            try:
+                data = await bridge.get_patient_context(str(st.patient_id))
+            except httpx.HTTPStatusError as exc:
+                return {"error": True, "status_code": exc.response.status_code, "detail": exc.response.text}
+            appt = data.get("confirmed_appointment") if isinstance(data, dict) else None
+            if not isinstance(appt, dict) or not appt.get("slot_id"):
+                return {"error": True, "code": "NO_APPOINTMENT", "message": "The caller has no confirmed appointment."}
+            r = await api_client.get("/api/jg/v1/slots", params={"doctor_id": appt.get("doctor_id")}, headers=headers)
+            return queue_status(r.json().get("slots", []) if r.status_code == 200 else [], str(appt["slot_id"]))
+
         if name == "save_intake_progress":
             jid = str(args.get("journey_id") or st.journey_id or "")
             if not jid:
@@ -869,7 +936,7 @@ class VoiceReceptionistOrchestrator:
             r = await api_client.get("/api/jg/v1/slots", params=params, headers=headers)
             if r.status_code >= 400:
                 return {"error": True, "status_code": r.status_code, "slots": []}
-            pref = " ".join(p for p in [str(args.get("preferred_time") or ""), st.last_utterance or ""] if p)
+            pref = preference_text(st, args)
             return summarize_open_slots(r.json().get("slots", []), pref)
 
         if name == "book_appointment":
@@ -881,6 +948,8 @@ class VoiceReceptionistOrchestrator:
             first_available = bool(_FIRST_AVAILABLE_RE.search(st.last_utterance or "")) and not args.get("slot_id")
             if first_available:
                 args = {**args, "preferred_time": ""}
+            elif not args.get("preferred_time") and st.time_preference:
+                args = {**args, "preferred_time": st.time_preference}
             resolved_doc, resolved_slot, resolved_meta = await self._resolve_doctor_and_slot(
                 api_client,
                 headers,
@@ -1012,7 +1081,7 @@ class VoiceReceptionistOrchestrator:
         chosen: dict[str, Any] | None,
     ) -> dict[str, Any] | None:
         """Refuse to book a slot that ignores the day/part-of-day the caller asked for; offer real alternatives."""
-        pref = " ".join(p for p in [str(args.get("preferred_time") or ""), st.last_utterance or ""] if p)
+        pref = preference_text(st, args)
         if chosen is None or slot_matches_preference(chosen, pref):
             return None
         r = await api_client.get(
@@ -1058,6 +1127,8 @@ class VoiceReceptionistOrchestrator:
         jid, _ = await self._ensure_journey(api_client, headers, st)
         if jid:
             return jid
+        if st.escalation_journey_id:
+            return st.escalation_journey_id
         r = await api_client.post(
             "/api/jg/v1/patients/register",
             json={"full_name": "Unidentified Caller", "phone": "0000000000", "language": st.language if st.language in ("en", "hi", "hinglish") else "en"},
@@ -1066,11 +1137,10 @@ class VoiceReceptionistOrchestrator:
         if r.status_code >= 400:
             return None
         data = r.json()
-        st.patient_id = data.get("patient_id")
-        st.identity_verified = True  # it is the caller's own, freshly created record
-        st.journey_id = data.get("journey_id")
-        st.journey_code = data.get("journey_code")
-        return st.journey_id
+        # Only a holder for the staff alert: the caller is still unidentified and may verify later in the call.
+        st.escalation_journey_id = data.get("journey_id")
+        st.journey_code = st.journey_code or data.get("journey_code")
+        return st.escalation_journey_id
 
     @staticmethod
     def _normalize_phone(raw: str) -> str:
@@ -1280,6 +1350,8 @@ class VoiceReceptionistOrchestrator:
         if spoken_phone:
             st.spoken_phone = spoken_phone
         st.last_utterance = redact_text(transcript)
+        if has_time_preference(transcript):
+            st.time_preference = st.last_utterance  # remembered for "okay, book it" on a later turn
 
         safety_eval = self.safety.evaluate(transcript)
         tool_calls_log: list[dict[str, Any]] = []
@@ -1476,12 +1548,12 @@ class VoiceReceptionistOrchestrator:
         if st.journey_id:
             _, current_state = await self._ensure_journey(api_client, headers, st)
 
-        return {
+        payload = {
             "session_id": st.session_id,
             "transcript": redact_text(transcript),
             "reply_text": reply_text,
             "language_detected": detected_lang,
-            "journey_id": st.journey_id,
+            "journey_id": st.journey_id or st.escalation_journey_id,
             "journey_code": st.journey_code,
             "patient_id": st.patient_id,
             "journey_state": current_state,
@@ -1514,6 +1586,16 @@ class VoiceReceptionistOrchestrator:
                 ],
             },
         }
+        await self._publish_live_call(payload, latencies)
+        return payload
+
+    async def _publish_live_call(self, payload: dict[str, Any], latencies: dict[str, float]) -> None:
+        """Show this turn on the staff dashboard's Live Calls panel. Never affects the caller."""
+        try:
+            call = live_calls.record_turn(payload=payload, latencies=latencies)
+            await get_queue().publish_staff(LiveCallBoard.event(call))
+        except Exception:
+            logger.debug("live call publish failed", exc_info=True)
 
     async def stream_turn_events(
         self,
