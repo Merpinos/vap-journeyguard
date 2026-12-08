@@ -16,7 +16,7 @@
 | **4** | Mock hospital APIs | `done` | I10 (start in parallel with Phase 3) | `ID-02`, `FI-01`–`FI-05` pass |
 | **5** | Failure Simulation Lab frontend | `done` | Phases 3 & 4 | All 5 scenarios show all assertions green; `FE-01` passes |
 | **6** | Patient Journey Passport | `done` | Phase 3 | `FE-02` (Passport) and `FE-04` pass; plain-language verified |
-| **7** | Staff recovery dashboard | `not started` | Phase 3 | `FE-03` passes; escalation visible within stream latency |
+| **7** | Staff recovery dashboard | `done` | Phase 3 | `FE-02` and `FE-03` pass; escalation visible within stream latency |
 | **8** | Integration with existing voice receptionist | `not started` | Phases 3 & 6, I5–I8 | Demo path passes in live mode, scripted mode as fallback |
 | **9** | Automated testing (CI) | `not started` | Phases 1–8 | All 51 test cases in Section 14.2 run in CI; measured results table populated |
 | **10** | Final demonstration & documentation | `not started` | Phases 5–9 | 3 consecutive clean <3 min rehearsals; `README.md` & `RUNBOOK.md` complete |
@@ -86,11 +86,13 @@
 - **M6.2 Phase 6 Verification Gate** — `done`
   - [x] `FE-04` passes (`vitest run`: zero raw enums, zero internal UUIDs, zero word `engine`, EN/HI switching, staff toggle) & Passport `FE-02` (`axe-core` 0 critical/serious issues); `next build` & backend `pytest` green
 
-### Phase 7: Staff Recovery Dashboard — `not started`
-- **M7.1 Overview, Recovery Logs & Staff Queue** — `not started`
-  - [ ] `app/journeyguard/page.tsx` (Screen 1 Overview), `app/journeyguard/logs/page.tsx` (Screen 4 Recovery Logs + CSV export), `app/journeyguard/staff/page.tsx` (Screen 5 Staff Dashboard + `UrgentAlertBanner` + `takeover`)
-- **M7.2 Phase 7 Verification Gate** — `not started`
-  - [ ] Pass `FE-03`; escalation visible within test stream latency
+### Phase 7: Staff Recovery Dashboard — `done`
+- **M7.1 Overview, Recovery Logs & Staff Queue** — `done`
+  - [x] `frontend/app/journeyguard/page.tsx` (Screen 1 Overview: 5 KPIs, Needs Attention, Recent Activity, WS `/ws/staff`)
+  - [x] `frontend/app/journeyguard/logs/page.tsx` (Screen 4 Recovery Logs + correlated timeline + `GET /api/jg/v1/recovery-logs/export` CSV with `redact_text`)
+  - [x] `frontend/app/journeyguard/staff/page.tsx` + `frontend/components/staff/*` (`UrgentAlertBanner`, `ActiveJourneysTable`, `PendingTasksPanel`, `JourneyDrawer` with `Take over`)
+- **M7.2 Phase 7 Verification Gate** — `done`
+  - [x] `FE-03` (`role=alert` + focus on WS escalation + `POST /takeover`) & full 5-screen `FE-02` (`axe-core` 0 critical/serious issues) pass; `next build` generates all 8 routes cleanly
 
 ### Phase 8: Integration with Existing Voice Receptionist — `not started`
 - **M8.1 Voice Agent Tool Adapter & LiveKit Bridge** — `not started`
@@ -161,8 +163,8 @@
 | `SEC-02` | Security | Phase 5 | PASS | Simulation flag off -> 403; non-synthetic -> 422 |
 | `SEC-03` | Security | Phase 5 | PASS | Log scan across all scenarios -> no phone/name/utterance PII |
 | `FE-01` | Frontend | Phase 5 | PASS | Lab control on 500 -> error shown, controls recover |
-| `FE-02` | Frontend | Phase 6–7 | IN PROGRESS | Passport + `StatusChip` pass `axe-core` (remaining 4 screens in Phase 7) |
-| `FE-03` | Frontend | Phase 7 | NOT RUN | Escalation WebSocket -> `role=alert` banner + focus |
+| `FE-02` | Frontend | Phase 6–7 | PASS | `StatusChip` icon+text & all 5 screens pass `axe-core` (0 critical/serious issues) |
+| `FE-03` | Frontend | Phase 7 | PASS | Escalation WebSocket -> `role=alert` banner + focus + `Take over` |
 | `FE-04` | Frontend | Phase 6 | PASS | Passport patient view -> plain-language only + EN/HI + zero raw state enums |
 | `E2E-01` | End-to-End | Phase 9 | NOT RUN | Full 11-beat demo script on scripted channel + DB assertions |
 | `E2E-02` | End-to-End | Phase 9 | NOT RUN | Reset Synthetic Scenario -> new journey, old audit intact |

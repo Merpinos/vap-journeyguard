@@ -206,8 +206,11 @@ export interface OverviewData {
   recent_activity: Array<{
     event_id: number;
     journey_id: string;
+    seq: number;
     event_type: string;
-    source: string;
+    from_state: string | null;
+    to_state: string | null;
+    actor_type: string;
     created_at: string;
   }>;
 }
@@ -216,12 +219,15 @@ export interface RecoveryLogItem {
   recovery_id: string;
   journey_id: string;
   failure_type: string;
+  detected_at: string;
+  detected_by: string;
   recovery_action: string;
   outcome: string;
-  attempt_count: number;
-  created_at: string;
   resolved_at: string | null;
-  notes?: string | null;
+  staff_intervention: boolean;
+  staff_user_id: string | null;
+  details: Record<string, unknown>;
+  simulation_run_id: string | null;
 }
 
 export interface EscalationItem {

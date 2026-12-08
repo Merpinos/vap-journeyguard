@@ -127,6 +127,16 @@ export const jgApi = {
     apiFetch<OverviewData>("/dashboard/overview", {}, "staff"),
   listRecoveryLogs: (params = "") =>
     apiFetch<{ items: RecoveryLogItem[] }>(`/recovery-logs${params}`, {}, "staff"),
+  exportRecoveryLogsCsv: async (params = ""): Promise<string> => {
+    const token = await ensureDemoToken("staff");
+    const res = await fetch(`${API_BASE}/recovery-logs/export${params}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      throw new Error(`CSV export failed (${res.status})`);
+    }
+    return await res.text();
+  },
   listEscalations: (status = "") =>
     apiFetch<{ items: EscalationItem[] }>(
       `/escalations${status ? `?status=${encodeURIComponent(status)}` : ""}`,
