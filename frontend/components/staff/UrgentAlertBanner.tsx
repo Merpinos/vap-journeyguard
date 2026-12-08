@@ -4,6 +4,23 @@ import { useEffect, useRef, useState } from "react";
 import { Siren } from "lucide-react";
 import type { EscalationItem } from "../../lib/types";
 
+function formatUnfinishedRequest(val: EscalationItem["unfinished_request"]): string {
+  if (!val) return "Pending clinical triage";
+  if (typeof val === "string") return val.trim() || "Pending clinical triage";
+  if (typeof val === "object") {
+    const parts: string[] = [];
+    for (const [k, v] of Object.entries(val)) {
+      if (v === null || v === undefined || v === "") continue;
+      if (k === "doctor_id") parts.push(`Doctor ${String(v)}`);
+      else if (k === "slot_id") parts.push(`Slot ${String(v)}`);
+      else if (k === "department") parts.push(String(v));
+      else parts.push(`${k}: ${typeof v === "object" ? JSON.stringify(v) : String(v)}`);
+    }
+    return parts.length > 0 ? parts.join(" · ") : "Pending clinical triage";
+  }
+  return String(val);
+}
+
 interface UrgentAlertBannerProps {
   escalations: EscalationItem[];
   onAcknowledge: (escalationId: string) => Promise<void> | void;
@@ -47,11 +64,21 @@ export function UrgentAlertBanner({
 
   if (!primary) return null;
 
-  const deadlineMs = new Date(primary.ack_deadline_at).getTime();
+  const deadlineMs = primary.ack_deadline_at ? new Date(primary.ack_deadline_at).getTime() : nowMs;
   const remainingSec = Math.max(0, Math.floor((deadlineMs - nowMs) / 1000));
   const mins = String(Math.floor(remainingSec / 60)).padStart(2, "0");
   const secs = String(remainingSec % 60).padStart(2, "0");
   const isBusy = busyId === primary.escalation_id;
+  const canAck = ["OPEN", "NOTIFIED", "FALLBACK_TRIGGERED", "UNRESOLVED_ALERT"].includes(
+    primary.status
+  );
+  const canHandoff = [
+    "OPEN",
+    "NOTIFIED",
+    "ACKNOWLEDGED",
+    "FALLBACK_TRIGGERED",
+    "UNRESOLVED_ALERT",
+  ].includes(primary.status);
 
   return (
     <section
@@ -84,7 +111,7 @@ export function UrgentAlertBanner({
           </p>
 
           <p className="text-xs text-[#475467]">
-            Unfinished request: {primary.unfinished_request || "Pending clinical triage"} · SLA
+            Unfinished request: {formatUnfinishedRequest(primary.unfinished_request)} · SLA
             countdown:{" "}
             <span className="font-mono font-semibold tabular-nums text-[#B42318]">
               {mins}:{secs}
@@ -95,7 +122,7 @@ export function UrgentAlertBanner({
       </div>
 
       <div className="flex flex-col items-stretch gap-2 shrink-0 sm:flex-row sm:flex-wrap sm:items-center">
-        {primary.status === "OPEN" && (
+        {canAck && (
           <button
             type="button"
             disabled={isBusy}
@@ -105,7 +132,7 @@ export function UrgentAlertBanner({
             Acknowledge
           </button>
         )}
-        {(primary.status === "OPEN" || primary.status === "ACKNOWLEDGED") && (
+        {canHandoff && (
           <button
             type="button"
             disabled={isBusy}

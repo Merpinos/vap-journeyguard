@@ -92,7 +92,10 @@ export default function HospitalStaffDashboardPage() {
               ? ev.concern_summary
               : "Urgent escalation received on live stream.",
           unfinished_request:
-            typeof ev.unfinished_request === "string" ? ev.unfinished_request : null,
+            typeof ev.unfinished_request === "string" ||
+            (typeof ev.unfinished_request === "object" && ev.unfinished_request !== null)
+              ? (ev.unfinished_request as EscalationItem["unfinished_request"])
+              : null,
           triggered_at: ev.ts || new Date().toISOString(),
           ack_deadline_at: new Date(Date.now() + 120_000).toISOString(),
           acknowledged_by: null,

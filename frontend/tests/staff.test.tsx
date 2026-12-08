@@ -300,4 +300,31 @@ describe("FE-03 Staff Dashboard Escalations & FE-02 Multi-Screen Accessibility",
     );
     expect(labSevere).toEqual([]);
   });
+
+  it("safely renders JSONB object unfinished_request and NOTIFIED escalation controls", async () => {
+    const fetchMock = installDefaultFetchMock(() => [
+      {
+        escalation_id: "88888888-8888-8888-8888-888888888888",
+        journey_id: "11111111-1111-1111-1111-111111111111",
+        risk_source: "CIRCUIT_BREAKER",
+        urgency: "EMERGENT",
+        status: "NOTIFIED",
+        concern_summary: "Severe chest pain during call",
+        unfinished_request: { slot_id: "SLOT-200-A" },
+        triggered_at: "2026-12-08T10:02:00Z",
+        ack_deadline_at: null,
+        acknowledged_by: null,
+      },
+    ]);
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<HospitalStaffDashboardPage />);
+
+    expect(
+      await screen.findByRole("alert", { name: "Urgent patient escalation" })
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Slot SLOT-200-A/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Acknowledge" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Handoff complete" })).toBeInTheDocument();
+  });
 });
