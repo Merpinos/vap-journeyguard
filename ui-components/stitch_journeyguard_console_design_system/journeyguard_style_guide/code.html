@@ -1,0 +1,353 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>JourneyGuard — One-Page Style Guide</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'navy-900': '#0A2540',
+        'navy-700': '#123A6B',
+        'blue-600': '#1D6FB8',
+        'blue-100': '#E3EFFA',
+        'blue-50': '#F3F8FD',
+        'ink': '#101828',
+        'muted': '#475467',
+        'border': '#D0D5DD',
+        'success': '#1B7F4B',
+        'success-surface': '#ECFDF3',
+        'warning': '#B45309',
+        'warning-surface': '#FEF3C7',
+        'danger': '#B42318',
+        'danger-surface': '#FEF2F2',
+        'claimed': '#475467',
+        'claimed-surface': '#F2F4F7',
+        'recorded': '#1D6FB8',
+        'recorded-surface': '#EDF5FD',
+        'verified': '#1B7F4B',
+        'verified-surface': '#ECFDF3',
+        'light-primary': '#123A6B',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#E3EFFA',
+        'light-on-primary-container': '#0A2540',
+        'light-secondary': '#1D6FB8',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#E3EFFA',
+        'light-on-secondary-container': '#0A2540',
+        'light-background': '#F3F8FD',
+        'light-on-background': '#101828',
+        'light-surface': '#FFFFFF',
+        'light-surface-dim': '#E3EFFA',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F3F8FD',
+        'light-surface-container': '#E3EFFA',
+        'light-surface-container-high': '#D5E6F7',
+        'light-on-surface': '#101828',
+        'light-on-surface-variant': '#475467',
+        'light-outline': '#D0D5DD',
+        'light-outline-variant': '#E4E7EC',
+        'light-error': '#B42318',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FEF2F2',
+        'light-on-error-container': '#B42318',
+        'dark-primary': '#A8C8FF',
+        'dark-on-primary': '#023061',
+        'dark-primary-container': '#123A6B',
+        'dark-on-primary-container': '#D5E3FF',
+        'dark-secondary': '#A1C9FF',
+        'dark-on-secondary': '#00325A',
+        'dark-secondary-container': '#00487F',
+        'dark-on-secondary-container': '#E3EFFA',
+        'dark-background': '#0B1323',
+        'dark-on-background': '#DBE2F9',
+        'dark-surface': '#141B2C',
+        'dark-surface-dim': '#0B1323',
+        'dark-surface-container-lowest': '#060E1E',
+        'dark-surface-container-low': '#141B2C',
+        'dark-surface-container': '#182030',
+        'dark-surface-container-high': '#222A3B',
+        'dark-on-surface': '#DBE2F9',
+        'dark-on-surface-variant': '#C3C6D0',
+        'dark-outline': '#43474F',
+        'dark-outline-variant': '#2D3546',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Inter"', 'sans-serif'],
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.75px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg-mobile': ['22px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['18px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'micro-interaction': '150ms',
+        'state-change': '220ms',
+        'surface-enter': '350ms',
+        'surface-exit': '200ms',
+        'truth-morph': '400ms',
+        'reduced-motion': '150ms',
+      },
+      transitionDelay: {
+        'micro-interaction': '0ms',
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+        'truth-morph': '0ms',
+        'reduced-motion': '0ms',
+      },
+      transitionTimingFunction: {
+        'micro-interaction': 'cubic-bezier(0.22, 1, 0.36, 1)',
+        'state-change': 'cubic-bezier(0.22, 1, 0.36, 1)',
+        'surface-enter': 'cubic-bezier(0.22, 1, 0.36, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+        'truth-morph': 'cubic-bezier(0.22, 1, 0.36, 1)',
+        'reduced-motion': 'ease-out',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>document.addEventListener('DOMContentLoaded', () => lucide.createIcons());</script>
+  <style>
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 150ms !important;
+        transition-duration: 150ms !important;
+        transform: none !important;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-[1024px] bg-light-background text-light-on-background font-body" data-stitch-vh="min-h-[1024px]===min-h-screen">
+  <div class="max-w-7xl mx-auto p-8 space-y-12">
+    <!-- Hero Header -->
+    <header class="relative overflow-hidden rounded-lg border border-light-outline bg-gradient-to-br from-blue-100 via-light-surface to-blue-50 p-8 shadow-sm">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-6">
+        <div class="space-y-2 max-w-2xl">
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-light-surface border border-light-outline text-navy-900">
+            <i data-lucide="shield-check" class="w-4 h-4 text-blue-600" aria-hidden="true"></i>
+            <span data-design-text-token="label-md">JourneyGuard Design System · v1.0</span>
+          </div>
+          <h1 data-design-text-token="display-lg" class="font-headline text-display-lg text-navy-900 text-balance">Institutional Healthcare SaaS</h1>
+          <p data-design-text-token="body-md" class="text-body-md text-light-on-surface-variant text-pretty">
+            Built around the <strong>Truth Ladder</strong>: every fact is explicitly Claimed, Recorded, or Verified. Never confirm an action until the hospital system verifies it.
+          </p>
+        </div>
+        <div class="flex flex-col items-start md:items-end gap-2 shrink-0">
+          <span class="px-3 py-1 rounded-full bg-light-primary text-light-on-primary text-label-md">8px Spatial Grid</span>
+          <span class="font-mono text-mono-sm text-light-on-surface-variant">WCAG AA &gt;= 4.5:1 · 44px Touch Targets</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- 1. Colors & Truth Ladder -->
+    <section class="space-y-6">
+      <div class="flex items-baseline justify-between border-b border-light-outline pb-3">
+        <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-navy-900">1. Color Tokens &amp; Truth Ladder</h2>
+        <span data-design-text-token="label-md" class="text-light-on-surface-variant">Light + Dark Mode Tokens</span>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-4">
+        <div class="bg-light-surface rounded-md border border-light-outline p-3 space-y-2">
+          <div class="h-14 rounded-sm bg-navy-900"></div>
+          <p data-design-text-token="label-lg" class="text-navy-900">navy-900</p>
+          <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">#0A2540</p>
+        </div>
+        <div class="bg-light-surface rounded-md border border-light-outline p-3 space-y-2">
+          <div class="h-14 rounded-sm bg-navy-700"></div>
+          <p data-design-text-token="label-lg" class="text-navy-900">navy-700</p>
+          <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">#123A6B</p>
+        </div>
+        <div class="bg-light-surface rounded-md border border-light-outline p-3 space-y-2">
+          <div class="h-14 rounded-sm bg-blue-600"></div>
+          <p data-design-text-token="label-lg" class="text-navy-900">blue-600</p>
+          <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">#1D6FB8</p>
+        </div>
+        <div class="bg-light-surface rounded-md border border-light-outline p-3 space-y-2">
+          <div class="h-14 rounded-sm bg-blue-100 border border-light-outline"></div>
+          <p data-design-text-token="label-lg" class="text-navy-900">blue-100</p>
+          <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">#E3EFFA</p>
+        </div>
+        <div class="bg-light-surface rounded-md border border-light-outline p-3 space-y-2">
+          <div class="h-14 rounded-sm bg-success"></div>
+          <p data-design-text-token="label-lg" class="text-navy-900">success / verified</p>
+          <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">#1B7F4B</p>
+        </div>
+        <div class="bg-light-surface rounded-md border border-light-outline p-3 space-y-2">
+          <div class="h-14 rounded-sm bg-danger"></div>
+          <p data-design-text-token="label-lg" class="text-navy-900">danger</p>
+          <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">#B42318</p>
+        </div>
+      </div>
+
+      <!-- Dark Mode Preview Strip -->
+      <div class="rounded-lg bg-dark-background border border-dark-outline p-6 text-dark-on-background flex flex-wrap items-center justify-between gap-4">
+        <div class="space-y-1">
+          <p data-design-text-token="title-md" class="text-dark-on-surface">Dark Mode Token Variant</p>
+          <p data-design-text-token="body-sm" class="text-dark-on-surface-variant">Deep slate navy surfaces (#0B1323 / #141B2C) paired with accessible ice-blue primaries (#A8C8FF).</p>
+        </div>
+        <div class="flex items-center gap-3">
+          <span class="px-3 py-1.5 rounded-DEFAULT bg-dark-primary text-dark-on-primary text-label-lg">Primary Dark</span>
+          <span class="px-3 py-1.5 rounded-DEFAULT bg-dark-surface-container text-dark-on-surface border border-dark-outline text-label-lg">Surface Container</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Typography Scale -->
+    <section class="space-y-6">
+      <div class="flex items-baseline justify-between border-b border-light-outline pb-3">
+        <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-navy-900">2. Typography Scale (Inter &amp; JetBrains Mono)</h2>
+        <span data-design-text-token="label-md" class="text-light-on-surface-variant">16px Body Min · Tabular Numerals</span>
+      </div>
+      <div class="bg-light-surface rounded-lg border border-light-outline divide-y divide-light-outline-variant">
+        <div class="p-5 flex flex-col md:flex-row md:items-baseline justify-between gap-2">
+          <span data-design-text-token="display-lg" class="font-headline text-display-lg text-navy-900">Display Large · 36px Bold</span>
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">display-lg / 44px LH / -0.75px</span>
+        </div>
+        <div class="p-5 flex flex-col md:flex-row md:items-baseline justify-between gap-2">
+          <span data-design-text-token="headline-lg" class="font-headline text-headline-lg text-navy-900">Headline Large · 28px Bold</span>
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">headline-lg / 36px LH</span>
+        </div>
+        <div class="p-5 flex flex-col md:flex-row md:items-baseline justify-between gap-2">
+          <span data-design-text-token="title-lg" class="font-title text-title-lg text-navy-900">Title Large · 18px Semibold</span>
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">title-lg / 26px LH</span>
+        </div>
+        <div class="p-5 flex flex-col md:flex-row md:items-baseline justify-between gap-2">
+          <span data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface">Body Medium (Default Minimum) · 16px Regular for calm readability.</span>
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">body-md / 24px LH</span>
+        </div>
+        <div class="p-5 flex flex-col md:flex-row md:items-baseline justify-between gap-2">
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Body Small (Dense Tables Only) · 14px Regular</span>
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">body-sm / 20px LH</span>
+        </div>
+        <div class="p-5 flex flex-col md:flex-row md:items-baseline justify-between gap-2">
+          <span data-design-text-token="mono-md" class="font-mono text-mono-md text-navy-900">JRN-1001 · APT-555 · LAB-3001 · UNKNOWN_OUTCOME</span>
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">mono-md / JetBrains Mono</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. TruthBadges, StatusChips & Buttons -->
+    <section class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+      <div class="bg-light-surface rounded-lg border border-light-outline p-6 space-y-5">
+        <h3 data-design-text-token="title-lg" class="text-title-lg text-navy-900">3. TruthBadges &amp; StatusChips</h3>
+        <div class="flex flex-wrap gap-3">
+          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-claimed-surface text-claimed border border-light-outline">
+            <i data-lucide="message-circle" class="w-3.5 h-3.5" aria-hidden="true"></i>
+            <span data-design-text-token="label-md" class="text-label-md">CLAIMED · AI Intake</span>
+          </span>
+          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-recorded-surface text-recorded border border-blue-600/20">
+            <i data-lucide="database" class="w-3.5 h-3.5" aria-hidden="true"></i>
+            <span data-design-text-token="label-md" class="text-label-md">RECORDED · Queue</span>
+          </span>
+          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-verified-surface text-verified border border-success/20">
+            <i data-lucide="check-circle-2" class="w-3.5 h-3.5" aria-hidden="true"></i>
+            <span data-design-text-token="label-md" class="text-label-md">VERIFIED · Verified by hospital</span>
+          </span>
+        </div>
+        <div class="flex flex-wrap gap-3 pt-2 border-t border-light-outline-variant">
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-verified-surface text-verified">
+            <i data-lucide="shield-check" class="w-3.5 h-3.5" aria-hidden="true"></i>
+            <span data-design-text-token="label-md" class="text-label-md">Recovered</span>
+          </span>
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-warning-surface text-warning">
+            <i data-lucide="user-check" class="w-3.5 h-3.5" aria-hidden="true"></i>
+            <span data-design-text-token="label-md" class="text-label-md">Needs human</span>
+          </span>
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-danger-surface text-danger">
+            <i data-lucide="alert-octagon" class="w-3.5 h-3.5" aria-hidden="true"></i>
+            <span data-design-text-token="label-md" class="text-label-md">Failed</span>
+          </span>
+        </div>
+      </div>
+
+      <div class="bg-light-surface rounded-lg border border-light-outline p-6 space-y-5">
+        <h3 data-design-text-token="title-lg" class="text-title-lg text-navy-900">4. Buttons &amp; 44px Touch Targets</h3>
+        <div class="flex flex-wrap items-center gap-3">
+          <button type="button" class="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-DEFAULT bg-light-primary text-light-on-primary shadow-sm transition-transform duration-micro-interaction hover:scale-[1.02] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2">
+            <i data-lucide="play" class="w-4 h-4" aria-hidden="true"></i>
+            <span data-design-text-token="label-lg" class="text-label-lg">Start Simulation</span>
+          </button>
+          <button type="button" class="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-DEFAULT bg-light-surface text-navy-900 border border-light-outline shadow-sm transition-transform duration-micro-interaction hover:scale-[1.02] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2">
+            <i data-lucide="rotate-ccw" class="w-4 h-4" aria-hidden="true"></i>
+            <span data-design-text-token="label-lg" class="text-label-lg">Retry Operation</span>
+          </button>
+          <button type="button" class="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-DEFAULT bg-danger text-light-on-error shadow-sm transition-transform duration-micro-interaction hover:scale-[1.02] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger focus-visible:ring-offset-2">
+            <i data-lucide="siren" class="w-4 h-4" aria-hidden="true"></i>
+            <span data-design-text-token="label-lg" class="text-label-lg">Trigger Emergency</span>
+          </button>
+        </div>
+        <p data-design-text-token="body-sm" class="text-body-sm text-light-on-surface-variant">
+          Hover: 1.02 lift · Press: 0.98 scale · Focus: 2px blue-600 ring with 2px offset.
+        </p>
+      </div>
+    </section>
+
+    <!-- 5. Spacing & Motion Tokens -->
+    <section class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+      <div class="bg-light-surface rounded-lg border border-light-outline p-6 space-y-4">
+        <h3 data-design-text-token="title-lg" class="text-title-lg text-navy-900">5. Spacing &amp; Radius Tokens (8px Grid)</h3>
+        <div class="space-y-2.5 text-body-sm">
+          <div class="flex items-center justify-between"><span class="font-mono text-mono-sm">gutter-xs / sm / md</span><span class="text-light-on-surface-variant">4px / 8px / 16px</span></div>
+          <div class="flex items-center justify-between"><span class="font-mono text-mono-sm">gutter-lg / xl / section</span><span class="text-light-on-surface-variant">24px / 32px / 48px</span></div>
+          <div class="flex items-center justify-between"><span class="font-mono text-mono-sm">rounded-DEFAULT / md / lg</span><span class="text-light-on-surface-variant">8px / 12px / 16px</span></div>
+        </div>
+      </div>
+
+      <div class="bg-light-surface rounded-lg border border-light-outline p-6 space-y-4">
+        <h3 data-design-text-token="title-lg" class="text-title-lg text-navy-900">6. Motion Tokens (Spring &amp; Reduced Motion)</h3>
+        <div class="space-y-2.5 text-body-sm">
+          <div class="flex items-center justify-between"><span class="font-mono text-mono-sm">micro-interaction</span><span class="text-light-on-surface-variant">150ms · cubic-bezier(0.22,1,0.36,1)</span></div>
+          <div class="flex items-center justify-between"><span class="font-mono text-mono-sm">surface-enter (spring 300/30)</span><span class="text-light-on-surface-variant">350ms · 60ms stagger, 12px rise</span></div>
+          <div class="flex items-center justify-between"><span class="font-mono text-mono-sm">truth-morph (Claimed→Verified)</span><span class="text-light-on-surface-variant">400ms · check path draw</span></div>
+          <div class="flex items-center justify-between"><span class="font-mono text-mono-sm">prefers-reduced-motion</span><span class="text-light-on-surface-variant">150ms opacity fade only</span></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+
+</body></html>

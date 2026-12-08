@@ -1,0 +1,362 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Recovery Logs — JourneyGuard</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'navy-900': '#0A2540',
+        'navy-700': '#123A6B',
+        'blue-600': '#1D6FB8',
+        'blue-100': '#E3EFFA',
+        'blue-50': '#F3F8FD',
+        'ink': '#101828',
+        'muted': '#475467',
+        'border': '#D0D5DD',
+        'success': '#1B7F4B',
+        'success-surface': '#ECFDF3',
+        'warning': '#B45309',
+        'warning-surface': '#FEF3C7',
+        'danger': '#B42318',
+        'danger-surface': '#FEF2F2',
+        'claimed': '#475467',
+        'claimed-surface': '#F2F4F7',
+        'recorded': '#1D6FB8',
+        'recorded-surface': '#EDF5FD',
+        'verified': '#1B7F4B',
+        'verified-surface': '#ECFDF3',
+        'light-primary': '#123A6B',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#E3EFFA',
+        'light-on-primary-container': '#0A2540',
+        'light-secondary': '#1D6FB8',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#E3EFFA',
+        'light-on-secondary-container': '#0A2540',
+        'light-background': '#F3F8FD',
+        'light-on-background': '#101828',
+        'light-surface': '#FFFFFF',
+        'light-surface-dim': '#E3EFFA',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F3F8FD',
+        'light-surface-container': '#E3EFFA',
+        'light-surface-container-high': '#D5E6F7',
+        'light-on-surface': '#101828',
+        'light-on-surface-variant': '#475467',
+        'light-outline': '#D0D5DD',
+        'light-outline-variant': '#E4E7EC',
+        'light-error': '#B42318',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FEF2F2',
+        'light-on-error-container': '#B42318',
+        'dark-primary': '#A8C8FF',
+        'dark-on-primary': '#023061',
+        'dark-primary-container': '#123A6B',
+        'dark-on-primary-container': '#D5E3FF',
+        'dark-secondary': '#A1C9FF',
+        'dark-on-secondary': '#00325A',
+        'dark-secondary-container': '#00487F',
+        'dark-on-secondary-container': '#E3EFFA',
+        'dark-background': '#0B1323',
+        'dark-on-background': '#DBE2F9',
+        'dark-surface': '#141B2C',
+        'dark-surface-dim': '#0B1323',
+        'dark-surface-container-lowest': '#060E1E',
+        'dark-surface-container-low': '#141B2C',
+        'dark-surface-container': '#182030',
+        'dark-surface-container-high': '#222A3B',
+        'dark-on-surface': '#DBE2F9',
+        'dark-on-surface-variant': '#C3C6D0',
+        'dark-outline': '#43474F',
+        'dark-outline-variant': '#2D3546',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Inter"', 'sans-serif'],
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.75px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg-mobile': ['22px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['18px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'micro-interaction': '150ms',
+        'state-change': '220ms',
+        'surface-enter': '350ms',
+        'surface-exit': '200ms',
+        'truth-morph': '400ms',
+        'reduced-motion': '150ms',
+      },
+      transitionDelay: {
+        'micro-interaction': '0ms',
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+        'truth-morph': '0ms',
+        'reduced-motion': '0ms',
+      },
+      transitionTimingFunction: {
+        'micro-interaction': 'cubic-bezier(0.22, 1, 0.36, 1)',
+        'state-change': 'cubic-bezier(0.22, 1, 0.36, 1)',
+        'surface-enter': 'cubic-bezier(0.22, 1, 0.36, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+        'truth-morph': 'cubic-bezier(0.22, 1, 0.36, 1)',
+        'reduced-motion': 'ease-out',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>document.addEventListener('DOMContentLoaded', () => lucide.createIcons());</script>
+</head>
+<body class="min-h-[1024px] bg-light-background text-light-on-background font-body" data-stitch-vh="min-h-[1024px]===min-h-screen">
+  <div class="min-h-[1024px] flex" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <!-- Left Collapsible Sidebar -->
+    <aside class="hidden lg:flex w-64 shrink-0 bg-light-surface border-r border-light-outline min-h-[1024px] flex-col justify-between p-4" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <div class="space-y-6">
+        <div class="flex items-center justify-between px-2 pt-1">
+          <div class="flex items-center gap-2.5">
+            <div class="w-9 h-9 rounded-md bg-navy-900 text-light-on-primary flex items-center justify-center">
+              <i data-lucide="shield-check" class="w-5 h-5" aria-hidden="true"></i>
+            </div>
+            <div>
+              <p data-design-text-token="title-md" class="text-title-md text-navy-900 leading-tight">JourneyGuard</p>
+              <p data-design-text-token="label-md" class="text-label-md text-light-on-surface-variant">Reliability</p>
+            </div>
+          </div>
+          <button type="button" aria-label="Collapse sidebar" class="p-1.5 rounded-DEFAULT text-light-on-surface-variant hover:bg-light-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600">
+            <i data-lucide="panel-left-close" class="w-4 h-4" aria-hidden="true"></i>
+          </button>
+        </div>
+
+        <nav aria-label="Primary navigation" class="space-y-1">
+          <a href="#" class="flex items-center gap-3 min-h-[44px] px-3 py-2 rounded-DEFAULT text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-navy-900">
+            <i data-lucide="layout-dashboard" class="w-4 h-4" aria-hidden="true"></i>
+            <span data-design-text-token="label-lg">Overview</span>
+          </a>
+          <a href="#" class="flex items-center gap-3 min-h-[44px] px-3 py-2 rounded-DEFAULT text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-navy-900">
+            <i data-lucide="flask-conical" class="w-4 h-4" aria-hidden="true"></i>
+            <span data-design-text-token="label-lg">Simulation Lab</span>
+          </a>
+          <a href="#" class="flex items-center gap-3 min-h-[44px] px-3 py-2 rounded-DEFAULT text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-navy-900">
+            <i data-lucide="route" class="w-4 h-4" aria-hidden="true"></i>
+            <span data-design-text-token="label-lg">Journeys</span>
+          </a>
+          <a href="#" aria-current="page" class="flex items-center gap-3 min-h-[44px] px-3 py-2 rounded-DEFAULT bg-light-primary text-light-on-primary">
+            <i data-lucide="file-clock" class="w-4 h-4" aria-hidden="true"></i>
+            <span data-design-text-token="label-lg">Recovery Logs</span>
+          </a>
+          <a href="#" class="flex items-center gap-3 min-h-[44px] px-3 py-2 rounded-DEFAULT text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-navy-900">
+            <i data-lucide="stethoscope" class="w-4 h-4" aria-hidden="true"></i>
+            <span data-design-text-token="label-lg">Staff Dashboard</span>
+          </a>
+        </nav>
+      </div>
+
+      <div class="pt-4 border-t border-light-outline-variant space-y-2">
+        <p data-design-text-token="label-md" class="px-2 text-light-on-surface-variant uppercase tracking-wider">Viewing as</p>
+        <div role="group" aria-label="Role switcher" class="grid grid-cols-3 gap-1 p-1 rounded-DEFAULT bg-light-surface-container-low border border-light-outline">
+          <button type="button" class="min-h-[36px] rounded-sm bg-light-surface text-navy-900 shadow-sm text-label-md">Staff</button>
+          <button type="button" class="min-h-[36px] rounded-sm text-light-on-surface-variant hover:text-navy-900 text-label-md">Judge</button>
+          <button type="button" class="min-h-[36px] rounded-sm text-light-on-surface-variant hover:text-navy-900 text-label-md">Patient</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Column -->
+    <div class="flex-1 min-w-0 flex flex-col">
+      <header class="sticky top-0 z-30 h-16 bg-light-surface/90 backdrop-blur-md border-b border-light-outline px-6 flex items-center justify-between gap-4">
+        <div class="relative w-full max-w-md">
+          <i data-lucide="search" class="w-4 h-4 text-light-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true"></i>
+          <input type="search" aria-label="Search recovery logs" placeholder="Search failure type, JRN-1001, or staff..." class="w-full min-h-[40px] pl-9 pr-4 rounded-DEFAULT bg-light-surface-container-low border border-light-outline text-body-sm text-light-on-surface placeholder:text-light-on-surface-variant focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20">
+        </div>
+
+        <div class="flex items-center gap-4 shrink-0">
+          <span class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-verified-surface text-verified border border-success/20">
+            <span class="w-2 h-2 rounded-full bg-success" aria-hidden="true"></span>
+            <span data-design-text-token="label-md">Connected · Synthetic data</span>
+          </span>
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">as of 01:15</span>
+          <button type="button" aria-label="Open escalation alerts (2 open)" class="relative inline-flex items-center justify-center w-11 h-11 rounded-DEFAULT border border-light-outline bg-light-surface text-navy-900 hover:bg-light-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600">
+            <i data-lucide="bell" class="w-5 h-5" aria-hidden="true"></i>
+            <span class="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-danger text-light-on-error text-label-md flex items-center justify-center tabular-nums">2</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="p-6 space-y-5 max-w-7xl w-full mx-auto">
+        <!-- Header + Export -->
+        <div class="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 data-design-text-token="headline-lg" class="font-headline text-headline-lg text-navy-900">Recovery Logs</h1>
+            <p data-design-text-token="body-sm" class="text-light-on-surface-variant">Audit trail of every failure, automated reconciliation, and human intervention.</p>
+          </div>
+          <div class="flex items-center gap-3">
+            <span data-design-text-token="label-md" class="px-2.5 py-1 rounded-DEFAULT bg-light-surface-container text-navy-900">PHI redacted on export</span>
+            <button type="button" class="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-DEFAULT bg-light-surface text-navy-900 border border-light-outline shadow-sm hover:bg-light-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600">
+              <i data-lucide="download" class="w-4 h-4" aria-hidden="true"></i>
+              <span data-design-text-token="label-lg">Export CSV Report</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Filters Bar -->
+        <section aria-label="Log filters" class="bg-light-surface rounded-lg border border-light-outline p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-3">
+            <select aria-label="Filter by failure type" class="min-h-[40px] rounded-DEFAULT border-light-outline bg-light-surface-container-low text-body-sm">
+              <option>All failure types</option>
+              <option>Call drop</option>
+              <option>API timeout</option>
+              <option>Duplicate request</option>
+            </select>
+            <select aria-label="Filter by final result" class="min-h-[40px] rounded-DEFAULT border-light-outline bg-light-surface-container-low text-body-sm">
+              <option>All outcomes</option>
+              <option>Recovered</option>
+              <option>Needs human</option>
+              <option>In progress</option>
+            </select>
+            <select aria-label="Filter by date range" class="min-h-[40px] rounded-DEFAULT border-light-outline bg-light-surface-container-low text-body-sm">
+              <option>Last 24 hours</option>
+              <option>Last 7 days</option>
+            </select>
+          </div>
+          <label class="inline-flex items-center gap-2.5 cursor-pointer min-h-[40px]">
+            <input type="checkbox" class="rounded-sm border-light-outline text-light-primary focus:ring-blue-600">
+            <span data-design-text-token="label-lg" class="text-navy-900">Needs human only</span>
+          </label>
+        </section>
+
+        <!-- Recovery Logs Table -->
+        <div class="bg-light-surface rounded-lg border border-light-outline shadow-sm overflow-hidden">
+          <table class="w-full text-left border-collapse">
+            <thead class="bg-light-surface-container-low border-b border-light-outline">
+              <tr>
+                <th scope="col" class="px-4 py-3 text-label-md text-light-on-surface-variant uppercase">Failure type</th>
+                <th scope="col" class="px-4 py-3 text-label-md text-light-on-surface-variant uppercase">Time</th>
+                <th scope="col" class="px-4 py-3 text-label-md text-light-on-surface-variant uppercase">Detected by</th>
+                <th scope="col" class="px-4 py-3 text-label-md text-light-on-surface-variant uppercase">Recovery action</th>
+                <th scope="col" class="px-4 py-3 text-label-md text-light-on-surface-variant uppercase">Final result</th>
+                <th scope="col" class="px-4 py-3 text-label-md text-light-on-surface-variant uppercase">Recovery time</th>
+                <th scope="col" class="px-4 py-3 text-label-md text-light-on-surface-variant uppercase">Staff</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-light-outline-variant text-body-sm">
+              <!-- Expanded Row -->
+              <tr class="bg-light-surface-container-low/60">
+                <td class="px-4 py-3.5 font-medium text-navy-900">Call drop (After submit)</td>
+                <td class="px-4 py-3.5 font-mono text-mono-sm text-light-on-surface-variant tabular-nums">01:13:52</td>
+                <td class="px-4 py-3.5 text-light-on-surface">Voice gateway</td>
+                <td class="px-4 py-3.5 text-light-on-surface">Reconciled hospital slot APT-555</td>
+                <td class="px-4 py-3.5">
+                  <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-verified-surface text-verified text-label-md">
+                    <i data-lucide="check-circle-2" class="w-3.5 h-3.5" aria-hidden="true"></i>
+                    <span>Recovered</span>
+                  </span>
+                </td>
+                <td class="px-4 py-3.5 font-mono text-mono-sm text-navy-900 tabular-nums">00:01:00</td>
+                <td class="px-4 py-3.5 text-light-on-surface-variant">No</td>
+              </tr>
+              <!-- Correlated Details Sub-row -->
+              <tr class="bg-blue-50/60">
+                <td colspan="7" class="px-6 py-4 border-t border-light-outline-variant">
+                  <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-body-sm">
+                    <div>
+                      <p data-design-text-token="label-md" class="text-light-on-surface-variant uppercase">Linked Entities</p>
+                      <p class="font-mono text-mono-sm text-navy-900 mt-1">JRN-1001 · REQ-8821 · TSK-410</p>
+                    </div>
+                    <div>
+                      <p data-design-text-token="label-md" class="text-light-on-surface-variant uppercase">Correlated Event</p>
+                      <p class="text-navy-900 mt-1">UNKNOWN_OUTCOME → VERIFIED (hospital slot matched)</p>
+                    </div>
+                    <div class="flex items-center md:justify-end">
+                      <a href="#" class="inline-flex items-center gap-1.5 text-blue-600 font-semibold hover:underline">
+                        <i data-lucide="flask-conical" class="w-4 h-4" aria-hidden="true"></i>
+                        <span>Open simulation run</span>
+                      </a>
+                    </div>
+                  </div>
+                </td>
+              </tr>
+
+              <tr>
+                <td class="px-4 py-3.5 font-medium text-navy-900">Emergency symptom trigger</td>
+                <td class="px-4 py-3.5 font-mono text-mono-sm text-light-on-surface-variant tabular-nums">01:10:18</td>
+                <td class="px-4 py-3.5 text-light-on-surface">Triage guard</td>
+                <td class="px-4 py-3.5 text-light-on-surface">Paged cardiology on-call nurse</td>
+                <td class="px-4 py-3.5">
+                  <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-warning-surface text-warning text-label-md">
+                    <i data-lucide="user-check" class="w-3.5 h-3.5" aria-hidden="true"></i>
+                    <span>Needs human</span>
+                  </span>
+                </td>
+                <td class="px-4 py-3.5 font-mono text-mono-sm text-light-on-surface-variant tabular-nums">Pending</td>
+                <td class="px-4 py-3.5 text-navy-900">Yes · Nurse Priya</td>
+              </tr>
+
+              <tr>
+                <td class="px-4 py-3.5 font-medium text-navy-900">Hospital EHR 503</td>
+                <td class="px-4 py-3.5 font-mono text-mono-sm text-light-on-surface-variant tabular-nums">00:54:02</td>
+                <td class="px-4 py-3.5 text-light-on-surface">Sync worker</td>
+                <td class="px-4 py-3.5 text-light-on-surface">Queued exponential retry</td>
+                <td class="px-4 py-3.5">
+                  <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-recorded-surface text-recorded text-label-md">
+                    <i data-lucide="clock" class="w-3.5 h-3.5" aria-hidden="true"></i>
+                    <span>In progress</span>
+                  </span>
+                </td>
+                <td class="px-4 py-3.5 font-mono text-mono-sm text-light-on-surface-variant tabular-nums">00:02:15</td>
+                <td class="px-4 py-3.5 text-light-on-surface-variant">No</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </main>
+    </div>
+  </div>
+
+
+</body></html>
