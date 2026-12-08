@@ -9,6 +9,7 @@ from app.journeyguard.routes.journeys import router as journeys_router
 from app.journeyguard.routes.recovery import router as recovery_router
 from app.journeyguard.routes.reports import router as reports_router
 from app.journeyguard.routes.simulation import router as simulation_router
+from app.journeyguard.routes.voice import router as voice_router
 from app.journeyguard.routes.webhooks import router as webhooks_router
 from app.journeyguard.routes.ws import router as ws_router
 from app.journeyguard.schemas.errors import JGError, jg_error_handler
@@ -37,6 +38,7 @@ def create_app() -> FastAPI:
         app.include_router(escalations_router)
         app.include_router(reports_router)
         app.include_router(simulation_router)
+        app.include_router(voice_router)
         app.include_router(webhooks_router)
         app.include_router(dashboard_router)
         app.include_router(ws_router)

@@ -11,6 +11,13 @@ class CreateJourneyIn(BaseModel):
     is_synthetic: bool = False
 
 
+class RegisterPatientIn(BaseModel):
+    full_name: str = Field(..., min_length=1, max_length=120)
+    phone: str = "0000000000"
+    language: Literal["en", "hi", "hinglish"] = "en"
+    is_synthetic: bool = True
+
+
 class JourneyOut(BaseModel):
     journey_id: UUID
     journey_code: str

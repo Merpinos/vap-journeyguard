@@ -1,0 +1,74 @@
+[
+  {
+    "doc_id": "KB-DOC-CARDIOLOGY",
+    "title": "Cardiology Department & Dr. A. Patel OPD Schedule",
+    "category": "doctors",
+    "content": "Cardiology OPD is on Floor 2, Wing B. Dr. A. Patel (DOC-200) consults Tuesday to Saturday, 9:30 AM to 1:30 PM. Patients should arrive 15 minutes early and carry prior prescriptions or ECG strips."
+  },
+  {
+    "doc_id": "KB-PREP-FASTING-BLOOD",
+    "title": "Pre-Visit Preparation: Fasting Blood Panel & Lipid Profile",
+    "category": "preparation",
+    "content": "For Lipid Profile or Fasting Blood Sugar tests, fast for 10 to 12 hours overnight (water is permitted). Avoid tea, coffee, milk, and juice before sample collection between 7:00 AM and 10:30 AM at the Ground Floor Pathology Wing."
+  },
+  {
+    "doc_id": "KB-LAB-CBC",
+    "title": "CBC Blood Count (LAB-3001) Sample Collection & Report Turnaround",
+    "category": "labs",
+    "content": "Complete Blood Count (CBC) does not require fasting unless bundled with fasting sugar or lipid panels. Routine CBC reports are verified and released within 4 to 6 hours; follow-up consultations can be booked only after the lab marks the report READY."
+  },
+  {
+    "doc_id": "KB-PREP-ECG-ECHO",
+    "title": "Pre-Visit Preparation: ECG and 2D Echocardiogram",
+    "category": "preparation",
+    "content": "For ECG or 2D Echo in Cardiology, wear comfortable two-piece clothing, avoid applying chest lotion or oil on the morning of the test, and continue regular blood-pressure medications unless instructed otherwise by your doctor."
+  },
+  {
+    "doc_id": "KB-POLICY-REGISTRATION",
+    "title": "New Patient OPD Registration & Identity Verification Policy",
+    "category": "policy",
+    "content": "New patients need full name and phone number to open a care journey. Before viewing or recovering an existing appointment or lab report, callers must verify identity (date of birth/OTP or registered phone) or provide caregiver consent."
+  },
+  {
+    "doc_id": "KB-POLICY-RESCHEDULE",
+    "title": "Appointment Rescheduling & Cancellation Rules",
+    "category": "policy",
+    "content": "Appointments can be rescheduled or cancelled free of charge up to 2 hours before the slot time. To prevent double-booking, JourneyGuard cancels the existing verified slot only after identifying the exact request ID and books a single replacement slot."
+  },
+  {
+    "doc_id": "KB-POLICY-HOURS",
+    "title": "Hospital OPD, Pharmacy & Visiting Hours",
+    "category": "faq",
+    "content": "OPD clinics operate Monday to Saturday from 8:00 AM to 6:00 PM. The 24x7 Pharmacy and Emergency Casualty Desk remain open every day including Sundays and public holidays. General inpatient visiting hours are 4:00 PM to 7:00 PM."
+  },
+  {
+    "doc_id": "KB-POLICY-BILLING",
+    "title": "Insurance, Cashless TPA & Billing Desk Guidance",
+    "category": "billing",
+    "content": "Cashless TPA and CGHS/ESI desks are at Counter 3 in the Ground Floor Atrium (8:30 AM to 5:00 PM). Bring photo ID and policy card 30 minutes prior to planned procedures. AI receptionist does not collect payments or quote custom surgery estimates."
+  },
+  {
+    "doc_id": "KB-POLICY-NO-DIAGNOSIS",
+    "title": "Clinical Safety Boundary: No Diagnosis or Medication Advice",
+    "category": "safety",
+    "content": "The hospital AI receptionist is an operations assistant only. It must never diagnose illnesses, interpret lab values clinically, or recommend prescription medicines or dosages. Clinical symptom questions must be referred to a physician appointment or escalated to triage staff."
+  },
+  {
+    "doc_id": "KB-POLICY-EMERGENCY",
+    "title": "Emergency Red Flags & Triage Escalation Protocol",
+    "category": "safety",
+    "content": "If a caller reports chest pain, chest tightness, difficulty breathing, severe bleeding, stroke signs, fainting, or acute distress, pause routine administrative booking immediately, escalate to hospital medical staff, and advise calling emergency number 112 if symptoms worsen."
+  },
+  {
+    "doc_id": "KB-FACILITY-ACCESSIBILITY",
+    "title": "Wheelchair Assistance, Parking & Companion Access",
+    "category": "faq",
+    "content": "Free wheelchairs and porters are available at Gate 1 Emergency Drop-off and the Main OPD Porch. Patients with mobility needs may request ground-floor assistance during check-in."
+  },
+  {
+    "doc_id": "KB-DIGITAL-PASSPORT",
+    "title": "Digital Patient Journey Passport & Bilingual Support",
+    "category": "faq",
+    "content": "Every patient receives a Journey Code (such as JRN-1001) to view verified appointments, lab report readiness, and recovery status in plain English or Hindi at /journey/{code} without exposing internal technical logs."
+  }
+]

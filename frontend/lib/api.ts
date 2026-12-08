@@ -9,6 +9,8 @@ import type {
   SimulationRun,
   SimulationScenario,
   TaskItem,
+  VoiceStatus,
+  VoiceTurnResponse,
 } from "./types";
 
 export const API_BASE =
@@ -179,6 +181,22 @@ export const jgApi = {
     apiFetch<{ journey_id: string; needs_human: boolean; state: string }>(
       `/journeys/${journeyId}/takeover`,
       { method: "POST", body: JSON.stringify({ note }) },
+      "staff"
+    ),
+  getVoiceStatus: () =>
+    apiFetch<VoiceStatus>("/voice/status", {}, "staff"),
+  sendVoiceTurn: (body: {
+    utterance?: string;
+    audio_wav_b64?: string;
+    patient_id?: string;
+    journey_id?: string;
+    session_id?: string;
+    language_hint?: "en" | "hi" | "hinglish";
+    synthesize_audio?: boolean;
+  }) =>
+    apiFetch<VoiceTurnResponse>(
+      "/voice/turn",
+      { method: "POST", body: JSON.stringify(body) },
       "staff"
     ),
 };

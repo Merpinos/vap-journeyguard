@@ -33,5 +33,16 @@ class JGSettings(BaseSettings):
     LIVEKIT_API_KEY: str = ""
     LIVEKIT_API_SECRET: str = ""
 
+    SMALLEST_API_KEY: str = ""
+    SMALLEST_TTS_URL: str = "https://waves-api.smallest.ai/api/v1/lightning-v3.1/get_speech"
+    SMALLEST_STT_URL: str = "https://waves-api.smallest.ai/api/v1/pulse/get_text"
+    SMALLEST_VOICE_ID: str = "chinmayi"
+    SMALLEST_STT_LANGUAGE: str = "hi"
+
+    OPENAI_API_KEY: str = ""
+    OPENAI_BASE_URL: str = "https://api.openai.com/v1"
+    OPENAI_CHAT_MODEL: str = "gpt-5-nano"
+    OPENAI_EMBEDDING_MODEL: str = "text-embedding-3-small"
+
 
 settings = JGSettings()

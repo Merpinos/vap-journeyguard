@@ -41,7 +41,7 @@ async def book_appointment(
 @router.get("/appointment-requests/{request_id}")
 async def get_appointment_request(
     request_id: UUID,
-    actor: Actor = Depends(require_roles("patient", "caregiver", "staff", "admin", "judge")),
+    actor: Actor = Depends(require_roles("patient", "caregiver", "voice_agent", "staff", "admin", "judge")),
     uow_factory: UnitOfWorkFactory = Depends(get_uow_factory),
 ):
     async with uow_factory() as uow:
@@ -89,7 +89,7 @@ async def retry_appointment_request(
 @router.post("/appointment-requests/{request_id}/cancel")
 async def cancel_appointment_request(
     request_id: UUID,
-    actor: Actor = Depends(require_roles("patient", "staff")),
+    actor: Actor = Depends(require_roles("patient", "voice_agent", "staff")),
     svc: BookingService = Depends(get_booking_service),
 ):
     return await svc.cancel_request(request_id, actor)

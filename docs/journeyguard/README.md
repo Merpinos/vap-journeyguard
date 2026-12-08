@@ -19,15 +19,16 @@ JourneyGuard is the deterministic reliability, idempotency, state-persistence, a
 
 ---
 
-## 5 Frontend Screens (`http://localhost:3000`)
+## 6 Frontend Screens (`http://localhost:3000`)
 
 | Screen | Route | Audience | Purpose |
 | --- | --- | --- | --- |
 | **1. Overview** | `/journeyguard` | Staff / Judges | 5 live KPI cards, Needs Attention queue, Recent Activity feed, WS stream |
-| **2. Failure Simulation Lab** | `/journeyguard/lab` | Judges / QA | Interactive runner for all 5 failure scenarios + fault toggles + live DB snapshot |
-| **3. Patient Journey Passport** | `/journey/[code]` | Patients | Plain-language status, EN/HI toggle, 5-step progress, recovery notes, optional staff toggle |
-| **4. Recovery Logs** | `/journeyguard/logs` | Staff / Audit | Filterable recovery records, correlated event timeline, PII-redacted CSV export |
-| **5. Staff Dashboard** | `/journeyguard/staff` | Hospital Staff | Pinned `UrgentAlertBanner` (`role="alert"` + focus), active journeys, task Retry/Resolve, `Take over` |
+| **2. Voice Receptionist** | `/journeyguard/voice` | Patients / Judges | Live Smallest AI STT/TTS + `gpt-5-nano` voice receptionist with barge-in & RAG |
+| **3. Failure Simulation Lab** | `/journeyguard/lab` | Judges / QA | Interactive runner for all 5 failure scenarios + fault toggles + live DB snapshot |
+| **4. Patient Journey Passport** | `/journey/[code]` | Patients | Plain-language status, EN/HI toggle, 5-step progress, recovery notes, optional staff toggle |
+| **5. Recovery Logs** | `/journeyguard/logs` | Staff / Audit | Filterable recovery records, correlated event timeline, PII-redacted CSV export |
+| **6. Staff Dashboard** | `/journeyguard/staff` | Hospital Staff | Pinned `UrgentAlertBanner` (`role="alert"` + focus), active journeys, task Retry/Resolve, `Take over` |
 
 ---
 
@@ -51,4 +52,4 @@ cd frontend
 npm run dev
 ```
 
-See [RUNBOOK.md](./RUNBOOK.md) for the pre-flight checklist, 11-beat demonstration script, and failure fallbacks. See [RESULTS.md](./RESULTS.md) and [PROGRESS.md](./PROGRESS.md) for observed verification results across all 51 test IDs.
+See [RUNBOOK.md](./RUNBOOK.md) for the pre-flight checklist, 11-beat demonstration script, and failure fallbacks. See [PRODUCT_BRIEF.md](./PRODUCT_BRIEF.md) for the architecture diagram & AI boundary disclosure, [PS01_EVAL_REPORT.md](./PS01_EVAL_REPORT.md) for the 52-scenario evaluation report, and [RESULTS.md](./RESULTS.md) + [PROGRESS.md](./PROGRESS.md) for observed verification results.
