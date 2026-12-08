@@ -5,23 +5,34 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   BookOpen,
+  CalendarClock,
   ChevronDown,
   Cpu,
+  Database,
   Mic,
   MicOff,
   Phone,
   PhoneForwarded,
   PhoneOff,
+  RefreshCw,
   Send,
   ShieldCheck,
+  UserCheck,
   Volume2,
   VolumeX,
 } from "lucide-react";
 import { StatusChip } from "@/components/ui/StatusChip";
 import { TruthBadge } from "@/components/ui/TruthBadge";
+import { VoiceWaveformBars, type WaveformMode } from "@/components/voice/VoiceWaveformBars";
 import { ensureDemoToken, jgApi, WS_BASE } from "@/lib/api";
 import { ChunkedAudioPlayer, ContinuousVadSession } from "@/lib/continuousVoice";
-import type { VoiceStatus, VoiceTurnResponse } from "@/lib/types";
+import type {
+  HospitalSlotItem,
+  PatientDbRecord,
+  PatientDirectoryItem,
+  VoiceStatus,
+  VoiceTurnResponse,
+} from "@/lib/types";
 
 type LiveVoiceState =
   | "idle"
@@ -79,15 +90,43 @@ export default function VoiceReceptionistPage() {
   const [liveState, setLiveState] = useState<LiveVoiceState>("idle");
   const [muted, setMuted] = useState(false);
   const [volumeLevel, setVolumeLevel] = useState(0);
+  const [userBars, setUserBars] = useState<number[]>([0, 0, 0, 0, 0]);
+  const [assistantBars, setAssistantBars] = useState<number[]>([0, 0, 0, 0, 0]);
   const [turns, setTurns] = useState<TranscriptTurn[]>([]);
   const [inputText, setInputText] = useState("");
   const [busyFallback, setBusyFallback] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [patients, setPatients] = useState<PatientDirectoryItem[]>([]);
+  const [patientRecord, setPatientRecord] = useState<PatientDbRecord | null>(null);
+  const [slots, setSlots] = useState<HospitalSlotItem[]>([]);
+  const [selectedDept, setSelectedDept] = useState<string>("All");
+  const [refreshingData, setRefreshingData] = useState(false);
+
   const wsRef = useRef<WebSocket | null>(null);
   const vadRef = useRef<ContinuousVadSession | null>(null);
   const playerRef = useRef<ChunkedAudioPlayer | null>(null);
   const activeTurnsRef = useRef<Map<string, Partial<TranscriptTurn>>>(new Map());
+  const patientIdRef = useRef<string>(patientId);
+  patientIdRef.current = patientId;
+
+  const refreshHospitalData = useCallback(async (targetPatientId?: string) => {
+    setRefreshingData(true);
+    try {
+      const pid = targetPatientId ?? patientIdRef.current;
+      const [patRes, slotRes, recRes] = await Promise.all([
+        jgApi.listPatients().catch(() => null),
+        jgApi.listSlots().catch(() => null),
+        pid ? jgApi.getPatientRecord(pid).catch(() => null) : Promise.resolve(null),
+      ]);
+      if (patRes?.items) setPatients(patRes.items);
+      if (slotRes?.slots) setSlots(slotRes.slots);
+      if (recRes) setPatientRecord(recRes);
+      else if (!pid) setPatientRecord(null);
+    } finally {
+      setRefreshingData(false);
+    }
+  }, []);
 
   useEffect(() => {
     void jgApi
@@ -95,21 +134,28 @@ export default function VoiceReceptionistPage() {
       .then(setStatus)
       .catch(() => setStatus(null));
 
-    playerRef.current = new ChunkedAudioPlayer((playing) => {
-      vadRef.current?.setAgentSpeaking(playing);
-      if (playing) {
-        setLiveState("speaking");
-      } else if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-        setLiveState("listening");
-      }
-    });
+    void refreshHospitalData("PAT-1001");
+
+    playerRef.current = new ChunkedAudioPlayer(
+      (playing) => {
+        vadRef.current?.setAgentSpeaking(playing);
+        if (playing) {
+          setLiveState("speaking");
+        } else if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+          setLiveState("listening");
+        } else {
+          setLiveState((prev) => (prev === "speaking" ? "idle" : prev));
+        }
+      },
+      (bars) => setAssistantBars(bars)
+    );
 
     return () => {
       playerRef.current?.stopAll();
       vadRef.current?.destroy();
       wsRef.current?.close();
     };
-  }, []);
+  }, [refreshHospitalData]);
 
   const interruptAgent = useCallback(() => {
     playerRef.current?.stopAll();
@@ -179,10 +225,12 @@ export default function VoiceReceptionistPage() {
       }
 
       if (type === "reply.text") {
+        const nextPid = ev.patient_id ? String(ev.patient_id) : patientIdRef.current;
         if (ev.patient_id) setPatientId(String(ev.patient_id));
         if (ev.journey_id) setJourneyId(String(ev.journey_id));
         if (ev.journey_code) setJourneyCode(String(ev.journey_code));
         if (ev.journey_state) setJourneyState(String(ev.journey_state));
+        void refreshHospitalData(nextPid || undefined);
 
         const prev = activeTurnsRef.current.get(turnId) || { id: turnId };
         const item: TranscriptTurn = {
@@ -217,6 +265,7 @@ export default function VoiceReceptionistPage() {
         setTurns((list) =>
           list.map((t) => (t.id === turnId ? { ...t, latencies } : t))
         );
+        void refreshHospitalData();
         return;
       }
 
@@ -227,7 +276,7 @@ export default function VoiceReceptionistPage() {
     } catch {
       // Ignore malformed JSON frames
     }
-  }, []);
+  }, [refreshHospitalData]);
 
   const endLiveCall = useCallback(() => {
     playerRef.current?.stopAll();
@@ -247,6 +296,8 @@ export default function VoiceReceptionistPage() {
     setCallActive(false);
     setLiveState("idle");
     setVolumeLevel(0);
+    setUserBars([0, 0, 0, 0, 0]);
+    setAssistantBars([0, 0, 0, 0, 0]);
     setMuted(false);
   }, []);
 
@@ -259,6 +310,7 @@ export default function VoiceReceptionistPage() {
       // Start continuous VAD microphone first inside user gesture
       const vad = new ContinuousVadSession({
         onVolumeLevel: (lvl) => setVolumeLevel(lvl),
+        onBars: (bars) => setUserBars(bars),
         onSpeechStart: () => setLiveState("user_speaking"),
         onBargeIn: () => {
           playerRef.current?.stopAll();
@@ -357,17 +409,19 @@ export default function VoiceReceptionistPage() {
         setError(null);
         const res = await jgApi.sendVoiceTurn({
           utterance: utterance.trim(),
-          patient_id: patientId,
+          patient_id: patientId || undefined,
           journey_id: journeyId || undefined,
           session_id: sessionId,
           language_hint: hint || languageHint,
           synthesize_audio: true,
         });
         setSessionId(res.session_id);
+        const resolvedPid = res.patient_id || patientId;
         if (res.patient_id) setPatientId(res.patient_id);
         if (res.journey_id) setJourneyId(res.journey_id);
         if (res.journey_code) setJourneyCode(res.journey_code);
         setJourneyState(res.journey_state);
+        void refreshHospitalData(resolvedPid || undefined);
 
         setTurns((prev) => [
           ...prev,
@@ -421,6 +475,61 @@ export default function VoiceReceptionistPage() {
     thinking: "Checking hospital schedules & safety rules...",
     speaking: "Vaani is speaking — talk anytime to interrupt.",
   };
+
+  const handleSwitchCaller = (selected: string) => {
+    if (callActive) endLiveCall();
+    setTurns([]);
+    activeTurnsRef.current.clear();
+    setSessionId(`voice-${Date.now()}`);
+    if (selected === "__NEW__") {
+      setPatientId("");
+      setJourneyId(null);
+      setJourneyCode(null);
+      setJourneyState("NEW");
+      setPatientRecord(null);
+      return;
+    }
+    const found = patients.find((p) => p.patient_id === selected);
+    setPatientId(selected);
+    setJourneyId(found?.journey_id || null);
+    setJourneyCode(found?.journey_code || null);
+    setJourneyState(found?.state || "REGISTERED");
+    void refreshHospitalData(selected);
+  };
+
+  const departments = ["All", ...Array.from(new Set(slots.map((s) => s.department)))];
+  const visibleSlots =
+    selectedDept === "All" ? slots : slots.filter((s) => s.department === selectedDept);
+
+  const groupedDoctors = Object.values(
+    visibleSlots.reduce<
+      Record<string, { doctor_id: string; doctor_name: string; department: string; items: HospitalSlotItem[] }>
+    >((acc, s) => {
+      if (!acc[s.doctor_id]) {
+        acc[s.doctor_id] = {
+          doctor_id: s.doctor_id,
+          doctor_name: s.doctor_name,
+          department: s.department,
+          items: [],
+        };
+      }
+      acc[s.doctor_id].items.push(s);
+      return acc;
+    }, {})
+  );
+
+  const waveformMode: WaveformMode =
+    liveState === "speaking"
+      ? "assistant_speaking"
+      : liveState === "user_speaking"
+        ? "user_speaking"
+        : liveState === "thinking" || liveState === "transcribing" || busyFallback
+          ? "thinking"
+          : liveState === "connecting"
+            ? "connecting"
+            : callActive && !muted
+              ? "listening"
+              : "idle";
 
   const orbScale =
     liveState === "user_speaking"
@@ -520,7 +629,7 @@ export default function VoiceReceptionistPage() {
               </div>
             </div>
 
-            <div className="space-y-1">
+              <div className="space-y-1">
               <p className="text-lg font-bold tracking-tight">
                 {journeyState === "ESCALATED"
                   ? "Escalated to Hospital Triage Staff"
@@ -540,6 +649,11 @@ export default function VoiceReceptionistPage() {
               </p>
               <p className="text-xs text-[#E3EFFA]">{stateCaption[liveState]}</p>
             </div>
+
+            <VoiceWaveformBars
+              bars={waveformMode === "assistant_speaking" ? assistantBars : userBars}
+              mode={waveformMode}
+            />
 
             {/* Call Controls */}
             <div className="flex flex-wrap items-center justify-center gap-3">
@@ -731,14 +845,161 @@ export default function VoiceReceptionistPage() {
           </details>
         </div>
 
-        {/* Right 5 Cols: Supervisor Telemetry + Grounding + AI Boundary */}
+        {/* Right 5 Cols: Caller Identity + Stored PostgreSQL Record + Telemetry */}
         <div className="space-y-4 xl:col-span-5">
+          <section
+            aria-label="Caller Identity Switcher"
+            className="space-y-2.5 rounded-xl border border-[#D0D5DD] bg-white p-5 shadow-sm"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="flex items-center gap-2 text-base font-bold text-[#0A2540]">
+                <UserCheck className="h-4 w-4 text-[#123A6B]" aria-hidden="true" />
+                Active Caller Identity
+              </h2>
+              <button
+                type="button"
+                disabled={refreshingData}
+                onClick={() => void refreshHospitalData()}
+                className="inline-flex min-h-[32px] items-center gap-1 rounded-md border border-[#D0D5DD] px-2.5 text-xs font-semibold text-[#123A6B] hover:bg-[#F3F8FD] disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${refreshingData ? "animate-spin" : ""}`} aria-hidden="true" />
+                <span>Refresh DB</span>
+              </button>
+            </div>
+            <label htmlFor="caller-identity-select" className="block text-xs font-semibold text-[#475467]">
+              Select Caller Profile (or switch to New Caller)
+            </label>
+            <select
+              id="caller-identity-select"
+              value={patientId || "__NEW__"}
+              onChange={(e) => handleSwitchCaller(e.target.value)}
+              className="min-h-[42px] w-full rounded-lg border border-[#D0D5DD] bg-white px-3 text-sm font-medium text-[#101828]"
+            >
+              <option value="__NEW__">New Caller (Unregistered — Register via Voice)</option>
+              {patients.map((p) => (
+                <option key={p.patient_id} value={p.patient_id}>
+                  {p.patient_id} · {p.full_name} ({p.state || "NO_JOURNEY"})
+                </option>
+              ))}
+              {patientId && !patients.some((p) => p.patient_id === patientId) && (
+                <option value={patientId}>
+                  {patientId} · Active Session ({journeyState})
+                </option>
+              )}
+            </select>
+          </section>
+
+          <section
+            aria-label="Stored PostgreSQL Patient Record"
+            className="space-y-3 rounded-xl border border-[#D0D5DD] bg-white p-5 shadow-sm"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 text-base font-bold text-[#0A2540]">
+                <Database className="h-4 w-4 text-[#1B7F4B]" aria-hidden="true" />
+                Stored Patient Data (PostgreSQL)
+              </h2>
+              <TruthBadge level="VERIFIED" />
+            </div>
+            <p className="text-[11px] text-[#475467]">
+              Live tables: <span className="font-mono">public.patients</span>,{" "}
+              <span className="font-mono">journeyguard.patient_journeys</span>,{" "}
+              <span className="font-mono">journeyguard.appointment_requests</span>,{" "}
+              <span className="font-mono">mock_hospital.appointments</span>
+            </p>
+
+            {patientRecord ? (
+              <div className="space-y-3 text-xs">
+                <div className="rounded-lg border border-[#E4E7EC] bg-[#F8FAFC] p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-[#0A2540]">
+                      {patientRecord.patient.full_name} ({patientRecord.patient.patient_id})
+                    </span>
+                    <StatusChip state={patientRecord.journey?.state || "REGISTERED"} />
+                  </div>
+                  <p className="mt-1 text-[#475467]">
+                    Phone: <span className="font-mono">{patientRecord.patient.phone || "N/A"}</span> ·
+                    Journey: <span className="font-mono">{patientRecord.journey?.journey_code || "None"}</span> ·
+                    Language: <span className="font-mono uppercase">{patientRecord.patient.language}</span>
+                  </p>
+                </div>
+
+                <div>
+                  <h3 className="font-semibold uppercase tracking-wide text-[#475467]">
+                    Verified Appointments ({patientRecord.appointment_requests.length})
+                  </h3>
+                  {patientRecord.appointment_requests.length === 0 ? (
+                    <p className="mt-1 text-[#475467]">
+                      No booked slots yet for this caller. Ask Vaani to book any Indian doctor!
+                    </p>
+                  ) : (
+                    <ul className="mt-1.5 space-y-1.5">
+                      {patientRecord.appointment_requests.map((req) => (
+                        <li
+                          key={req.request_id}
+                          className="rounded-lg border border-[#A6F4C5] bg-[#ECFDF3] p-2.5 text-[#0A2540]"
+                        >
+                          <div className="flex items-center justify-between gap-2 font-semibold">
+                            <span>
+                              {req.doctor_name || req.doctor_id} ({req.department || "OPD"})
+                            </span>
+                            <span className="font-mono text-[11px] text-[#1B7F4B]">
+                              {req.status} {req.hospital_appointment_id ? `· ${req.hospital_appointment_id}` : ""}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-[#475467]">
+                            Slot: <span className="font-mono">{req.slot_id}</span>{" "}
+                            {req.display_time_ist ? `· ${req.display_time_ist}` : ""}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                {patientRecord.lab_reports.length > 0 && (
+                  <div>
+                    <h3 className="font-semibold uppercase tracking-wide text-[#475467]">
+                      Lab Reports ({patientRecord.lab_reports.length})
+                    </h3>
+                    <ul className="mt-1.5 space-y-1">
+                      {patientRecord.lab_reports.map((rep, idx) => (
+                        <li
+                          key={rep.report_id || rep.link_id || idx}
+                          className="flex items-center justify-between rounded-md bg-[#F3F8FD] px-2.5 py-1.5"
+                        >
+                          <span>
+                            {rep.test_name} ({rep.report_id || rep.hospital_report_id})
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-bold ${
+                              rep.status === "READY"
+                                ? "bg-[#ECFDF3] text-[#1B7F4B]"
+                                : "bg-[#FEF3C7] text-[#B45309]"
+                            }`}
+                          >
+                            {rep.status}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="rounded-lg bg-[#F8FAFC] p-3 text-xs text-[#475467]">
+                Unregistered caller session — introduce yourself by voice (e.g., &quot;My name is Riya Patel&quot;) to create a live row in PostgreSQL.
+              </p>
+            )}
+          </section>
+
           <section className="space-y-3 rounded-xl border border-[#D0D5DD] bg-white p-5 shadow-sm">
             <h2 className="text-base font-bold text-[#0A2540]">Live Orchestration Telemetry</h2>
             <dl className="grid grid-cols-2 gap-3 text-xs">
               <div className="rounded-lg bg-[#F3F8FD] p-3">
                 <dt className="font-semibold text-[#475467]">Patient ID</dt>
-                <dd className="mt-1 font-mono font-semibold text-[#0A2540]">{patientId}</dd>
+                <dd className="mt-1 font-mono font-semibold text-[#0A2540]">
+                  {patientId || "NEW_CALLER"}
+                </dd>
               </div>
               <div className="rounded-lg bg-[#F3F8FD] p-3">
                 <dt className="font-semibold text-[#475467]">Journey Code</dt>
@@ -841,6 +1102,101 @@ export default function VoiceReceptionistPage() {
           </section>
         </div>
       </div>
+
+      {/* 10-Department Indian Doctors & Live Time Slots Directory */}
+      <section
+        aria-label="Indian Doctors and Live Time Slots Directory"
+        className="space-y-4 rounded-xl border border-[#D0D5DD] bg-white p-5 shadow-sm"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="flex items-center gap-2 text-lg font-bold text-[#0A2540]">
+              <CalendarClock className="h-5 w-5 text-[#123A6B]" aria-hidden="true" />
+              Indian Doctors &amp; Live Time Slots ({slots.filter((s) => s.status === "OPEN").length}{" "}
+              OPEN / {slots.length} Total)
+            </h2>
+            <p className="text-xs text-[#475467]">
+              Speak any doctor&apos;s name, department, or IST time slot to Vaani — or click an OPEN
+              slot pill below to book directly through JourneyGuard.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {departments.map((dept) => (
+              <button
+                key={dept}
+                type="button"
+                onClick={() => setSelectedDept(dept)}
+                className={`min-h-[34px] rounded-full px-3 text-xs font-semibold transition ${
+                  selectedDept === dept
+                    ? "bg-[#123A6B] text-white"
+                    : "border border-[#D0D5DD] bg-[#F8FAFC] text-[#475467] hover:bg-[#E3EFFA]"
+                }`}
+              >
+                {dept}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {groupedDoctors.map((doc) => (
+            <article
+              key={doc.doctor_id}
+              className="rounded-xl border border-[#E4E7EC] bg-[#F8FAFC] p-4"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-[#0A2540]">{doc.doctor_name}</h3>
+                  <p className="text-xs font-medium text-[#1D6FB8]">
+                    {doc.department} · <span className="font-mono">{doc.doctor_id}</span>
+                  </p>
+                </div>
+                <span className="rounded-full bg-[#E3EFFA] px-2 py-0.5 text-[11px] font-semibold text-[#123A6B]">
+                  {doc.items.filter((s) => s.status === "OPEN").length} open
+                </span>
+              </div>
+
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {doc.items.map((slot) => {
+                  const isOpen = slot.status === "OPEN";
+                  const label = slot.display_time_ist
+                    ? slot.display_time_ist.replace(" 2026,", "")
+                    : slot.starts_at;
+                  return (
+                    <button
+                      key={slot.slot_id}
+                      type="button"
+                      disabled={!isOpen || busyFallback}
+                      onClick={() =>
+                        void submitPresetOrTextTurn(
+                          `Book an appointment with ${doc.doctor_name} (${doc.department}) at ${slot.time_12h || label} (${slot.slot_id}).`
+                        )
+                      }
+                      title={
+                        isOpen
+                          ? `Click to book ${slot.slot_id} with ${doc.doctor_name}`
+                          : `${slot.slot_id} already booked`
+                      }
+                      className={`min-h-[32px] rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                        isOpen
+                          ? "border-[#A6F4C5] bg-[#ECFDF3] text-[#1B7F4B] hover:bg-[#D1FAE5]"
+                          : "cursor-not-allowed border-[#D0D5DD] bg-[#F2F4F7] text-[#667085] line-through"
+                      }`}
+                    >
+                      {label} · {isOpen ? "OPEN" : "BOOKED"}
+                    </button>
+                  );
+                })}
+              </div>
+            </article>
+          ))}
+          {groupedDoctors.length === 0 && (
+            <p className="col-span-full py-4 text-center text-sm text-[#475467]">
+              Loading hospital doctors &amp; IST time slots from PostgreSQL...
+            </p>
+          )}
+        </div>
+      </section>
     </div>
   );
 }

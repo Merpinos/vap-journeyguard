@@ -105,6 +105,27 @@ async def reset_run(
     return await svc.reset_run(run_id, actor)
 
 
+class AutoRunIn(BaseModel):
+    scenario_code: str = "CALL_DROP"
+
+
+@router.post("/simulation/auto-run", status_code=201)
+async def auto_run_scenario(
+    body: AutoRunIn,
+    actor: Actor = Depends(require_roles("judge", "staff", "admin")),
+    svc: SimulationService = Depends(get_simulation_service),
+) -> dict[str, Any]:
+    return await svc.auto_run_scenario(body.scenario_code, actor)
+
+
+@router.post("/simulation/auto-run-all", status_code=201)
+async def auto_run_all_scenarios(
+    actor: Actor = Depends(require_roles("judge", "staff", "admin")),
+    svc: SimulationService = Depends(get_simulation_service),
+) -> dict[str, Any]:
+    return await svc.auto_run_all(actor)
+
+
 @router.get("/simulation/runs/{run_id}/db-snapshot")
 async def db_snapshot(
     run_id: UUID,

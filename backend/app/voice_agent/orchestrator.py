@@ -96,17 +96,24 @@ OPENAI_TOOLS_SCHEMA: list[dict[str, Any]] = [
         "type": "function",
         "function": {
             "name": "book_appointment",
-            "description": "Book an appointment through JourneyGuard. Only treat as confirmed if returned verified=true.",
+            "description": (
+                "Book an appointment through JourneyGuard. You may pass exact doctor_id & slot_id "
+                "from list_available_slots OR pass doctor_name, department, and preferred_time "
+                "(e.g. '11:00 AM', 'morning'). Only treat as confirmed if returned verified=true."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "journey_id": {"type": "string"},
                     "doctor_id": {"type": "string"},
+                    "doctor_name": {"type": "string"},
+                    "department": {"type": "string"},
                     "slot_id": {"type": "string"},
+                    "preferred_time": {"type": "string"},
                     "kind": {"type": "string", "enum": ["INITIAL", "FOLLOW_UP"]},
                     "report_id": {"type": "string"},
                 },
-                "required": ["journey_id", "doctor_id", "slot_id"],
+                "required": ["journey_id"],
             },
         },
     },
@@ -121,9 +128,12 @@ OPENAI_TOOLS_SCHEMA: list[dict[str, Any]] = [
                     "journey_id": {"type": "string"},
                     "cancel_request_id": {"type": "string"},
                     "new_doctor_id": {"type": "string"},
+                    "doctor_name": {"type": "string"},
+                    "department": {"type": "string"},
                     "new_slot_id": {"type": "string"},
+                    "preferred_time": {"type": "string"},
                 },
-                "required": ["journey_id", "cancel_request_id", "new_doctor_id", "new_slot_id"],
+                "required": ["journey_id", "cancel_request_id"],
             },
         },
     },
@@ -307,8 +317,149 @@ class VoiceReceptionistOrchestrator:
             "4. NEVER claim an appointment is confirmed unless `book_appointment` or `reschedule_appointment` explicitly returned `verified: true`.\n"
             "5. Use `search_hospital_knowledge` for policies, preparation steps, timings, doctors, or insurance — do not invent hospital policies.\n"
             "6. If a new patient asks to register or book without having an ID, collect/register via `register_new_patient` or inspect returning patient state via `get_patient_context`.\n"
-            "7. Use `list_available_slots` when looking up open times (available sample doctor DOC-200 Cardiology, slots SLOT-200-A/SLOT-200-B/SLOT-200-F1)."
+            "7. Always call `list_available_slots` (with `only_open=true`) before quoting times or pass `doctor_name`, `department`, and `preferred_time` into `book_appointment` so JourneyGuard books a real OPEN IST slot.\n"
+            "8. Our 10 OPD departments and Indian doctors are: Cardiology (Dr. Arjun Patel, DOC-200), General Medicine (Dr. Priya Sharma, DOC-201), Orthopedics (Dr. Rajesh Nair, DOC-202), Pediatrics (Dr. Meera Iyer, DOC-203), Dermatology (Dr. Vikram Deshmukh, DOC-204), ENT (Dr. Ananya Kulkarni, DOC-205), Neurology (Dr. Siddharth Verma, DOC-206), Gynecology (Dr. Kavita Joshi, DOC-207), Ophthalmology (Dr. Rohan Chatterjee, DOC-208), Gastroenterology (Dr. Deepika Menon, DOC-209)."
         )
+
+    @staticmethod
+    def _extract_time_tokens(text: str) -> list[str]:
+        low = text.lower().strip()
+        tokens: list[str] = []
+        for m in re.finditer(r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b", low):
+            hr = int(m.group(1))
+            mn = int(m.group(2) or "0")
+            ampm = m.group(3)
+            if ampm == "pm" and hr < 12:
+                hr24 = hr + 12
+            elif ampm == "am" and hr == 12:
+                hr24 = 0
+            else:
+                hr24 = hr
+            tokens.append(f"{hr24:02d}:{mn:02d}")
+            tokens.append(f"{hr}:{mn:02d}")
+            if ampm:
+                tokens.append(f"{hr}:{mn:02d} {ampm}")
+        return tokens
+
+    async def _resolve_doctor_and_slot(
+        self,
+        api_client: httpx.AsyncClient,
+        headers: dict[str, str],
+        *,
+        doctor_id: str | None = None,
+        doctor_name: str | None = None,
+        department: str | None = None,
+        slot_id: str | None = None,
+        preferred_time: str | None = None,
+        utterance_hint: str | None = None,
+    ) -> tuple[str, str, dict[str, Any] | None]:
+        r = await api_client.get("/api/jg/v1/slots", headers=headers)
+        if r.status_code >= 400:
+            return (doctor_id or "DOC-200", slot_id or "SLOT-200-A", None)
+        all_slots: list[dict[str, Any]] = r.json().get("slots") or []
+        if not all_slots:
+            return (doctor_id or "DOC-200", slot_id or "SLOT-200-A", None)
+
+        by_id = {s["slot_id"]: s for s in all_slots}
+        hint_text = " ".join(p for p in [doctor_name or "", department or "", preferred_time or "", utterance_hint or ""] if p).lower()
+
+        if slot_id and slot_id in by_id:
+            explicit = by_id[slot_id]
+            # Keep explicit test or user slot_id when it is OPEN (or no alternate filter was supplied)
+            if explicit.get("status") == "OPEN" or not hint_text.strip():
+                return (explicit["doctor_id"], explicit["slot_id"], explicit)
+
+        open_slots = [s for s in all_slots if s.get("status") == "OPEN"] or all_slots
+        candidates = list(open_slots)
+
+        if doctor_id:
+            by_doc = [s for s in candidates if s.get("doctor_id") == doctor_id]
+            if by_doc:
+                candidates = by_doc
+
+        dept_aliases = {
+            "cardio": "cardiology",
+            "heart": "cardiology",
+            "general": "general medicine",
+            "physician": "general medicine",
+            "fever": "general medicine",
+            "ortho": "orthopedics",
+            "bone": "orthopedics",
+            "joint": "orthopedics",
+            "pediatric": "pediatrics",
+            "child": "pediatrics",
+            "kid": "pediatrics",
+            "derma": "dermatology",
+            "skin": "dermatology",
+            "ent": "ent",
+            "ear": "ent",
+            "throat": "ent",
+            "nose": "ent",
+            "neuro": "neurology",
+            "brain": "neurology",
+            "gynec": "gynecology",
+            "women": "gynecology",
+            "eye": "ophthalmology",
+            "ophthalm": "ophthalmology",
+            "vision": "ophthalmology",
+            "gastro": "gastroenterology",
+            "stomach": "gastroenterology",
+        }
+        target_dept = (department or "").strip().lower()
+        if not target_dept and hint_text:
+            for kw, dept_name in dept_aliases.items():
+                if kw in hint_text:
+                    target_dept = dept_name
+                    break
+
+        doc_tokens = [
+            tok
+            for tok in re.findall(r"[a-z]+", (doctor_name or utterance_hint or "").lower())
+            if tok not in {"dr", "doctor", "book", "slot", "appointment", "with", "at", "for", "am", "pm", "the", "a", "an", "in", "to", "tomorrow", "today", "schedule", "please", "want", "need"}
+            and len(tok) >= 3
+        ]
+
+        if doc_tokens:
+            doc_matched = [
+                s for s in candidates
+                if any(tok in str(s.get("doctor_name", "")).lower() for tok in doc_tokens)
+            ]
+            if doc_matched:
+                candidates = doc_matched
+
+        if target_dept:
+            dept_matched = [
+                s for s in candidates if target_dept in str(s.get("department", "")).lower()
+            ]
+            if dept_matched:
+                candidates = dept_matched
+
+        time_query = " ".join(p for p in [preferred_time or "", utterance_hint or ""] if p).strip()
+        if time_query:
+            t_tokens = self._extract_time_tokens(time_query)
+            if t_tokens:
+                time_matched = [
+                    s for s in candidates
+                    if any(
+                        tok in str(s.get("time_24h", "")).lower()
+                        or tok in str(s.get("time_12h", "")).lower()
+                        or tok in str(s.get("display_time_ist", "")).lower()
+                        for tok in t_tokens
+                    )
+                ]
+                if time_matched:
+                    candidates = time_matched
+            elif "morning" in time_query.lower():
+                morn = [s for s in candidates if str(s.get("time_24h", "12:00")) < "12:00"]
+                if morn:
+                    candidates = morn
+            elif "afternoon" in time_query.lower() or "evening" in time_query.lower():
+                aft = [s for s in candidates if str(s.get("time_24h", "00:00")) >= "12:00"]
+                if aft:
+                    candidates = aft
+
+        chosen = candidates[0]
+        return (chosen["doctor_id"], chosen["slot_id"], chosen)
 
     async def _ensure_journey(
         self,
@@ -402,14 +553,31 @@ class VoiceReceptionistOrchestrator:
             if not jid:
                 jid, _ = await self._ensure_journey(api_client, headers, st)
                 jid = jid or ""
-            return await bridge.book_appointment(
+            resolved_doc, resolved_slot, resolved_meta = await self._resolve_doctor_and_slot(
+                api_client,
+                headers,
+                doctor_id=args.get("doctor_id"),
+                doctor_name=args.get("doctor_name"),
+                department=args.get("department"),
+                slot_id=args.get("slot_id"),
+                preferred_time=args.get("preferred_time"),
+            )
+            res = await bridge.book_appointment(
                 jid,
-                doctor_id=str(args.get("doctor_id") or "DOC-200"),
-                slot_id=str(args.get("slot_id") or "SLOT-200-A"),
+                doctor_id=resolved_doc,
+                slot_id=resolved_slot,
                 kind=str(args.get("kind") or "INITIAL"),
                 report_id=args.get("report_id"),
                 session_id=st.jg_session_id,
             )
+            if isinstance(res, dict):
+                res.setdefault("doctor_id", resolved_doc)
+                res.setdefault("slot_id", resolved_slot)
+                if resolved_meta:
+                    res.setdefault("doctor_name", resolved_meta.get("doctor_name"))
+                    res.setdefault("department", resolved_meta.get("department"))
+                    res.setdefault("display_time_ist", resolved_meta.get("display_time_ist"))
+            return res
 
         if name == "reschedule_appointment":
             jid = str(args.get("journey_id") or st.journey_id or "")
@@ -420,14 +588,27 @@ class VoiceReceptionistOrchestrator:
             )
             if cancel_r.status_code >= 400:
                 return {"error": True, "status_code": cancel_r.status_code, "detail": cancel_r.json()}
+            resolved_doc, resolved_slot, resolved_meta = await self._resolve_doctor_and_slot(
+                api_client,
+                headers,
+                doctor_id=args.get("new_doctor_id"),
+                doctor_name=args.get("doctor_name"),
+                department=args.get("department"),
+                slot_id=args.get("new_slot_id"),
+                preferred_time=args.get("preferred_time"),
+            )
             booked = await bridge.book_appointment(
                 jid,
-                doctor_id=str(args.get("new_doctor_id") or "DOC-200"),
-                slot_id=str(args.get("new_slot_id") or "SLOT-200-B"),
+                doctor_id=resolved_doc,
+                slot_id=resolved_slot,
                 kind="INITIAL",
                 session_id=st.jg_session_id,
             )
-            return {"cancelled_request_id": cancel_req, "new_booking": booked}
+            return {
+                "cancelled_request_id": cancel_req,
+                "new_booking": booked,
+                "resolved_slot": resolved_meta,
+            }
 
         if name == "check_report_status":
             jid = str(args.get("journey_id") or st.journey_id or "")
@@ -505,38 +686,55 @@ class VoiceReceptionistOrchestrator:
             if kb_hits:
                 return kb_hits[0]["content"], tool_calls, kb_hits
 
-        if any(w in low for w in ("slot", "available", "when is", "doctor")):
-            slots_res = await self._execute_tool(
-                "list_available_slots",
-                {"only_open": True},
-                api_client=api_client,
-                token=token,
-                bridge=bridge,
-                st=st,
-            )
-            tool_calls.append({"name": "list_available_slots", "result": slots_res})
-            open_slots = slots_res.get("slots") or []
-            if open_slots:
-                s = open_slots[0]
-                return (
-                    f"{s['doctor_name']} ({s['department']}) has slot {s['slot_id']} open at {s['starts_at']}. Shall I book it for you?",
-                    tool_calls,
-                    kb_hits,
-                )
-
         if any(w in low for w in ("book", "schedule")) and st.journey_id:
             slot_m = re.search(r"(SLOT-[A-Z0-9-]+)", utterance.upper())
-            slot_id = slot_m.group(1) if slot_m else "SLOT-200-A"
+            doc_id, slot_id, slot_meta = await self._resolve_doctor_and_slot(
+                api_client,
+                {"Authorization": f"Bearer {token}"},
+                slot_id=slot_m.group(1) if slot_m else None,
+                utterance_hint=utterance,
+            )
             booked = await self._execute_tool(
                 "book_appointment",
-                {"journey_id": st.journey_id, "doctor_id": "DOC-200", "slot_id": slot_id},
+                {"journey_id": st.journey_id, "doctor_id": doc_id, "slot_id": slot_id},
                 api_client=api_client,
                 token=token,
                 bridge=bridge,
                 st=st,
             )
             tool_calls.append({"name": "book_appointment", "result": booked})
-            return str(booked.get("spoken_text") or "Your request is saved."), tool_calls, kb_hits
+            spoken = str(booked.get("spoken_text") or "Your request is saved.")
+            if booked.get("verified") and slot_meta:
+                spoken = (
+                    f"{spoken} ({slot_meta.get('doctor_name')}, {slot_meta.get('department')}, "
+                    f"{slot_meta.get('display_time_ist') or slot_meta.get('starts_at')})"
+                )
+            return spoken, tool_calls, kb_hits
+
+        if any(w in low for w in ("slot", "available", "when is", "doctor", "orthopedics", "pediatrics", "dermatology", "neurology", "gynecology", "ophthalmology", "gastroenterology", "general medicine", "ent")):
+            doc_id, slot_id, s = await self._resolve_doctor_and_slot(
+                api_client,
+                {"Authorization": f"Bearer {token}"},
+                utterance_hint=utterance,
+            )
+            slots_res = await self._execute_tool(
+                "list_available_slots",
+                {"doctor_id": doc_id, "only_open": True},
+                api_client=api_client,
+                token=token,
+                bridge=bridge,
+                st=st,
+            )
+            tool_calls.append({"name": "list_available_slots", "result": slots_res})
+            open_slots = slots_res.get("slots") or ([] if not s else [s])
+            if open_slots:
+                chosen = s or open_slots[0]
+                when = chosen.get("display_time_ist") or chosen.get("starts_at")
+                return (
+                    f"{chosen['doctor_name']} ({chosen['department']}) has slot {chosen['slot_id']} open at {when}. Shall I book it for you?",
+                    tool_calls,
+                    kb_hits,
+                )
 
         ctx = await self._execute_tool(
             "get_patient_context",
