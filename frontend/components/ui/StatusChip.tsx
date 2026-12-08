@@ -99,13 +99,33 @@ const STYLE_MAP: Record<
   },
 };
 
+const FRIENDLY_LABELS: Record<string, string> = {
+  REGISTERED: "Registered",
+  APPOINTMENT_REQUESTED: "Booking Requested",
+  APPOINTMENT_PROCESSING: "Booking in Progress",
+  RECOVERY_IN_PROGRESS: "Recovering",
+  VISIT_COMPLETED: "Visit Completed",
+  FOLLOW_UP_PENDING: "Follow-up Pending",
+};
+
+function humanizeState(state: string): string {
+  return (
+    FRIENDLY_LABELS[state] ??
+    state
+      .toLowerCase()
+      .split("_")
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+      .join(" ")
+  );
+}
+
 export function StatusChip({ state, label }: StatusChipProps) {
   const cfg = STYLE_MAP[state] ?? {
     bg: "bg-[#EDF5FD]",
     text: "text-[#1D6FB8]",
     border: "border-[#B2DDFF]",
     Icon: RefreshCw,
-    defaultLabel: state,
+    defaultLabel: humanizeState(state || "UNKNOWN"),
   };
   const Icon = cfg.Icon;
 

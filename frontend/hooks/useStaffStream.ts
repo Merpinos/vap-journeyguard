@@ -28,6 +28,12 @@ export function useStaffStream(
     let closed = false;
     let pollTimer: ReturnType<typeof setInterval> | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let isOpen = false;
+    let ticks = 0;
+
+    const scheduleReconnect = () => {
+      if (!closed) reconnectTimer = setTimeout(connect, 3000);
+    };
 
     const connect = async () => {
       try {
@@ -35,6 +41,7 @@ export function useStaffStream(
         if (closed) return;
         ws = new WebSocket(`${WS_BASE}/ws/staff`);
         ws.onopen = () => {
+          isOpen = true;
           setConnected(true);
           ws?.send(JSON.stringify({ token }));
         };
@@ -47,23 +54,28 @@ export function useStaffStream(
           }
         };
         ws.onclose = () => {
+          isOpen = false;
           setConnected(false);
-          if (!closed) {
-            reconnectTimer = setTimeout(connect, 3000);
-          }
+          scheduleReconnect();
         };
         ws.onerror = () => {
           setConnected(false);
         };
       } catch {
         setConnected(false);
+        scheduleReconnect();
       }
     };
 
     void connect();
 
+    // Poll every 3s only while the live stream is down; when it is up, every change already
+    // arrives as a push event, so a slow 15s safety refresh is enough.
     pollTimer = setInterval(() => {
-      onFallbackRef.current?.();
+      ticks += 1;
+      if (!isOpen || ticks % 5 === 0) {
+        onFallbackRef.current?.();
+      }
     }, 3000);
 
     return () => {

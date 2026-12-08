@@ -19,6 +19,19 @@ router = APIRouter(prefix="/api/jg/v1/voice", tags=["voice"])
 _ORCHESTRATOR = VoiceReceptionistOrchestrator()
 
 
+def get_orchestrator() -> VoiceReceptionistOrchestrator:
+    return _ORCHESTRATOR
+
+
+def _caller_patient_id(explicit: str | None, actor: Actor) -> str | None:
+    """Only an explicit console selection or a verified patient's own token identifies the caller."""
+    if explicit:
+        return explicit
+    if actor.role == "patient" and actor.identity_verified and actor.patient_id:
+        return actor.patient_id
+    return None
+
+
 class VoiceTurnIn(BaseModel):
     utterance: str | None = None
     audio_wav_b64: str | None = None
@@ -56,10 +69,11 @@ async def voice_turn(
     request: Request,
     actor: Actor = Depends(require_roles("voice_agent", "staff", "admin", "judge", "patient")),
 ) -> dict[str, Any]:
+    caller_pid = _caller_patient_id(body.patient_id, actor)
     voice_token = issue_token(
         sub=f"voice-orch-{actor.sub}",
         role="voice_agent",
-        patient_id=body.patient_id or actor.patient_id or "PAT-1001",
+        patient_id=caller_pid,
         identity_verified=True,
     )
     async with httpx.AsyncClient(
@@ -72,7 +86,7 @@ async def voice_turn(
             token=voice_token,
             utterance=body.utterance,
             audio_wav_b64=body.audio_wav_b64,
-            patient_id=body.patient_id,
+            patient_id=caller_pid,
             journey_id=body.journey_id,
             session_id=body.session_id,
             language_hint=body.language_hint,
@@ -122,7 +136,7 @@ async def voice_websocket(websocket: WebSocket) -> None:
         await websocket.close(code=4401)
         return
 
-    patient_id: str = str(init_msg.get("patient_id") or actor.patient_id or "PAT-1001")
+    patient_id: str | None = _caller_patient_id(init_msg.get("patient_id"), actor)
     journey_id: str | None = init_msg.get("journey_id")
     session_id: str = str(init_msg.get("session_id") or f"ws-voice-{uuid4().hex[:8]}")
     language_hint: str = str(init_msg.get("language_hint") or "hinglish")

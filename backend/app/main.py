@@ -1,5 +1,10 @@
+import asyncio
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
 
 from app.journeyguard.config import settings
 from app.journeyguard.routes.appointments import router as appointments_router
@@ -16,8 +21,50 @@ from app.journeyguard.schemas.errors import JGError, jg_error_handler
 from app.mock_hospital.routes import router as mock_hospital_router
 
 
+@asynccontextmanager
+async def _lifespan(app: FastAPI):
+    warm_task = None
+    if settings.JG_ENABLED:
+        from app.journeyguard.routes.voice import get_orchestrator
+
+        # Pre-compute knowledge-base embeddings so the first caller question is not slowed down.
+        warm_task = asyncio.create_task(get_orchestrator().kb.warm())
+    if settings.JG_ENV == "demo":
+        from app.mock_hospital.seed import ensure_rolling_slots
+
+        try:
+            # Seeded slots have fixed dates; keep the next week bookable for whoever runs the demo.
+            await asyncio.wait_for(ensure_rolling_slots(), timeout=10.0)
+        except Exception:
+            pass
+    yield
+    if warm_task is not None and not warm_task.done():
+        warm_task.cancel()
+
+
+async def _check_dependencies() -> dict[str, bool]:
+    from app.journeyguard.deps.services import get_queue, get_uow_factory
+
+    async def _db() -> bool:
+        async with get_uow_factory()() as uow:
+            await uow.session.execute(text("SELECT 1"))
+        return True
+
+    async def _redis() -> bool:
+        r = await get_queue()._get_redis()
+        return bool(r is not None and await r.ping())
+
+    results: dict[str, bool] = {}
+    for name, probe in (("database", _db), ("redis", _redis)):
+        try:
+            results[name] = await asyncio.wait_for(probe(), timeout=2.0)
+        except Exception:
+            results[name] = False
+    return results
+
+
 def create_app() -> FastAPI:
-    app = FastAPI(title="VAP JourneyGuard API", version="1.0.0")
+    app = FastAPI(title="VAP JourneyGuard API", version="1.0.0", lifespan=_lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
@@ -44,8 +91,13 @@ def create_app() -> FastAPI:
         app.include_router(ws_router)
 
     @app.get("/health")
-    async def health() -> dict[str, bool]:
-        return {"ok": True, "jg_enabled": settings.JG_ENABLED}
+    async def health() -> JSONResponse:
+        deps = await _check_dependencies()
+        ok = all(deps.values())
+        return JSONResponse(
+            {"ok": ok, "jg_enabled": settings.JG_ENABLED, **deps},
+            status_code=200 if ok else 503,
+        )
 
     return app
 

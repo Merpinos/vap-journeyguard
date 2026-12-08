@@ -47,3 +47,7 @@ frontend/test-results/
 .DS_Store
 Thumbs.db
 *.log
+backend/.cache/
+
+# TypeScript incremental build cache
+*.tsbuildinfo

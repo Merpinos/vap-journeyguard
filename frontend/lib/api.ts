@@ -24,6 +24,20 @@ export const WS_BASE =
   process.env.NEXT_PUBLIC_WS_BASE || "ws://localhost:8000";
 
 const cachedDemoTokens = new Map<string, string>();
+const inFlightTokenRequests = new Map<string, Promise<string>>();
+// Refresh a little before the server-side expiry so long-running dashboards never hit 401s.
+const TOKEN_REFRESH_MARGIN_S = 60;
+
+function tokenExpiresSoon(token: string): boolean {
+  try {
+    const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))) as {
+      exp?: number;
+    };
+    return typeof payload.exp === "number" && payload.exp - Date.now() / 1000 < TOKEN_REFRESH_MARGIN_S;
+  } catch {
+    return false;
+  }
+}
 
 export function setDemoToken(token: string | null, role: string = "staff"): void {
   if (token === null) {
@@ -37,11 +51,7 @@ export function clearDemoTokens(): void {
   cachedDemoTokens.clear();
 }
 
-export async function ensureDemoToken(role: string = "staff"): Promise<string> {
-  const existing = cachedDemoTokens.get(role);
-  if (existing) {
-    return existing;
-  }
+async function requestDemoToken(role: string): Promise<string> {
   const res = await fetch(`${API_BASE}/auth/dev-token`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -55,20 +65,40 @@ export async function ensureDemoToken(role: string = "staff"): Promise<string> {
   return data.token;
 }
 
+export async function ensureDemoToken(role: string = "staff"): Promise<string> {
+  const existing = cachedDemoTokens.get(role);
+  if (existing && !tokenExpiresSoon(existing)) {
+    return existing;
+  }
+  // Share one token request between all components that ask at the same moment.
+  let pending = inFlightTokenRequests.get(role);
+  if (!pending) {
+    pending = requestDemoToken(role).finally(() => inFlightTokenRequests.delete(role));
+    inFlightTokenRequests.set(role, pending);
+  }
+  return pending;
+}
+
 export async function apiFetch<T>(
   path: string,
   init: RequestInit = {},
   role: string = "staff"
 ): Promise<T> {
-  const token = await ensureDemoToken(role);
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-      ...(init.headers || {}),
-    },
-  });
+  const send = async (token: string) =>
+    fetch(`${API_BASE}${path}`, {
+      ...init,
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+        ...(init.headers || {}),
+      },
+    });
+  let res = await send(await ensureDemoToken(role));
+  if (res.status === 401) {
+    // Token expired or the server's signing secret changed: get a fresh one and retry once.
+    cachedDemoTokens.delete(role);
+    res = await send(await ensureDemoToken(role));
+  }
   if (!res.ok) {
     let message = `Request failed (${res.status})`;
     try {
