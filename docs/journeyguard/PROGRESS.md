@@ -1,7 +1,7 @@
 # JourneyGuard Implementation Progress
 
 - **Last Updated:** 2026-12-08
-- **Current Phase:** Phases 3 & 4 — JourneyGuard Backend Engine + Mock Hospital APIs (`done` — ready for Phase 5 Failure Simulation Lab)
+- **Current Phase:** Phase 5 — Failure Simulation Lab Frontend (`done` — ready for Phase 6 Patient Journey Passport)
 - **Cut-Line Priority:** (1) G1/G2 enforcement + tests -> (2) Scenarios 1–3 + audit trail -> (3) Scenario 5 escalation -> (4) Scenario 4 report dependency -> (5) Passport polish -> (6) Live LiveKit drop.
 
 ---
@@ -14,7 +14,7 @@
 | **2** | Database & journey state model | `done` | Phase 1 (I1) + local Postgres | `UT-01`–`UT-07`, `IT-02`, `IT-03`, `IT-04` pass against real PostgreSQL |
 | **3** | JourneyGuard backend engine | `done` | Phase 2, I3, I4, Phase 4 initial mock | `DB-01`–`DB-04`, `ID-01`–`ID-03`, `SR-01`–`SR-07`, `RP-01`–`RP-05`, `EM-01`–`EM-06` pass |
 | **4** | Mock hospital APIs | `done` | I10 (start in parallel with Phase 3) | `ID-02`, `FI-01`–`FI-05` pass |
-| **5** | Failure Simulation Lab frontend | `not started` | Phases 3 & 4 | All 5 scenarios show all assertions green; `FE-01` passes |
+| **5** | Failure Simulation Lab frontend | `done` | Phases 3 & 4 | All 5 scenarios show all assertions green; `FE-01` passes |
 | **6** | Patient Journey Passport | `not started` | Phase 3 | `FE-02` and `FE-04` pass; plain-language verified |
 | **7** | Staff recovery dashboard | `not started` | Phase 3 | `FE-03` passes; escalation visible within stream latency |
 | **8** | Integration with existing voice receptionist | `not started` | Phases 3 & 6, I5–I8 | Demo path passes in live mode, scripted mode as fallback |
@@ -70,14 +70,14 @@
 - **M4.2 Phase 4 Verification Gate** — `done`
   - [x] Pass `ID-02`, `FI-01`–`FI-05`
 
-### Phase 5: Failure Simulation Lab Frontend — `not started`
-- **M5.1 Backend Simulation Engine** — `not started`
-  - [ ] `simulation/{scenarios.py,faults.py,assertions.py}`, `services/simulation_service.py`, `routes/simulation.py` (using `SIM_DATABASE_URL` / `jg_sim` + `is_synthetic` enforcement)
-- **M5.2 Frontend App Setup & Lab Screen** — `not started`
-  - [ ] Scaffold Next.js App Router (`frontend/`), Tailwind visual tokens, TanStack Query, `lib/{api.ts,types.ts}`, shared `components/ui/*`, `hooks/{useJourneyStream.ts,useRun.ts,useDbSnapshot.ts}`
-  - [ ] Implement `app/journeyguard/lab/page.tsx` + `components/lab/*`
-- **M5.3 Phase 5 Verification Gate** — `not started`
-  - [ ] All 5 scenarios pass all Section 9.5 assertions green from the Lab; `FE-01` passes
+### Phase 5: Failure Simulation Lab Frontend — `done`
+- **M5.1 Backend Simulation Engine** — `done`
+  - [x] `simulation/{scenarios.py,faults.py,assertions.py}`, `services/simulation_service.py`, `routes/simulation.py` (using `SIM_DATABASE_URL` / `jg_sim` + `is_synthetic` enforcement)
+- **M5.2 Frontend App Setup & Lab Screen** — `done`
+  - [x] Scaffold Next.js App Router (`frontend/`), Tailwind visual tokens, TanStack Query, `lib/{api.ts,types.ts}`, shared `components/ui/*`, `hooks/{useJourneyStream.ts,useRun.ts,useDbSnapshot.ts}`
+  - [x] Implement `app/journeyguard/lab/page.tsx` + `components/lab/*`
+- **M5.3 Phase 5 Verification Gate** — `done`
+  - [x] All 5 scenarios pass all Section 9.5 assertions green from the Lab; `SEC-02`, `SEC-03`, `FE-01` pass
 
 ### Phase 6: Patient Journey Passport — `not started`
 - **M6.1 Passport Route & i18n** — `not started`
@@ -158,9 +158,9 @@
 | `EM-05` | Emergency | Phase 3 | PASS | `handoff-complete` by `voice_agent` -> 403 |
 | `EM-06` | Emergency | Phase 3 | PASS | In-flight booking confirmed after escalation -> stays `ESCALATED` |
 | `SEC-01` | Security | Phase 3 | PASS | Patient A token reads Patient B journey -> 403 |
-| `SEC-02` | Security | Phase 5 | NOT RUN | Simulation flag off -> 403; non-synthetic -> 422 |
-| `SEC-03` | Security | Phase 5 | NOT RUN | Log scan across all scenarios -> no phone/name/utterance PII |
-| `FE-01` | Frontend | Phase 5 | NOT RUN | Lab control on 500 -> error shown, controls recover |
+| `SEC-02` | Security | Phase 5 | PASS | Simulation flag off -> 403; non-synthetic -> 422 |
+| `SEC-03` | Security | Phase 5 | PASS | Log scan across all scenarios -> no phone/name/utterance PII |
+| `FE-01` | Frontend | Phase 5 | PASS | Lab control on 500 -> error shown, controls recover |
 | `FE-02` | Frontend | Phase 6 | NOT RUN | State chips (icon + text) & 5 screens pass `axe` |
 | `FE-03` | Frontend | Phase 7 | NOT RUN | Escalation WebSocket -> `role=alert` banner + focus |
 | `FE-04` | Frontend | Phase 6 | NOT RUN | Passport patient view -> plain-language only |
