@@ -1,7 +1,7 @@
 # JourneyGuard Implementation Progress
 
 - **Last Updated:** 2026-12-08
-- **Current Phase:** Phase 1 — Repository & Architecture Understanding (Gate verification complete; ready for Phase 2)
+- **Current Phase:** Phase 2 — Database & Journey State Model (`in progress` — M2.1 prerequisites downloaded; Docker/Postgres needed for DB gate)
 - **Hackathon Cut-Line Priority:** (1) G1/G2 enforcement + tests -> (2) Scenarios 1–3 + audit trail -> (3) Scenario 5 escalation -> (4) Scenario 4 report dependency -> (5) Passport polish -> (6) Live LiveKit drop.
 
 ---
@@ -11,7 +11,7 @@
 | Phase | Name | Status | Dependencies | Gate ("Done When") |
 | --- | --- | --- | --- | --- |
 | **1** | Repository & architecture understanding | `done` | Repo access | Audit doc (`REPO_AUDIT.md`) + contracts (`CONTRACTS.md`) complete; all assumptions confirmed or given named adapters |
-| **2** | Database & journey state model | `not started` | Phase 1 (I1) + local Postgres | `UT-01`–`UT-07`, `IT-02`, `IT-03`, `IT-04` pass against real PostgreSQL |
+| **2** | Database & journey state model | `in progress` | Phase 1 (I1) + local Postgres | `UT-01`–`UT-07`, `IT-02`, `IT-03`, `IT-04` pass against real PostgreSQL |
 | **3** | JourneyGuard backend engine | `not started` | Phase 2, I3, I4, Phase 4 initial mock | `DB-01`–`DB-04`, `ID-01`–`ID-03`, `SR-01`–`SR-07`, `RP-01`–`RP-05`, `EM-01`–`EM-06` pass |
 | **4** | Mock hospital APIs | `not started` | I10 (start in parallel with Phase 3) | `ID-02`, `FI-01`–`FI-05` pass |
 | **5** | Failure Simulation Lab frontend | `not started` | Phases 3 & 4 | All 5 scenarios show all assertions green; `FE-01` passes |
@@ -35,10 +35,11 @@
   - [x] Write `docs/journeyguard/CONTRACTS.md` (interfaces I1–I13, G1–G4, canonical API surface, TBC ownership defaults)
   - [x] Create `docs/journeyguard/PROGRESS.md` with 10-phase milestones and 51-test tracking matrix
 
-### Phase 2: Database & Journey State Model — `not started`
-- **M2.1 Infrastructure & Migrations** — `not started`
-  - [ ] Create `infra/docker-compose.jg.yml` (PostgreSQL 16 + Redis 7 + least-privilege role init)
-  - [ ] Create `backend/pyproject.toml` / `requirements.txt` and `backend/alembic.ini` + `migrations/env.py`
+### Phase 2: Database & Journey State Model — `in progress`
+- **M2.1 Infrastructure & Migrations** — `in progress`
+  - [x] Create `infra/docker-compose.jg.yml` & `infra/postgres-init.sql` (PostgreSQL 16 + Redis 7 + least-privilege role init)
+  - [x] Create `backend/requirements.txt`, `backend/.env.example`, and install Python prerequisites in `backend/.venv`
+  - [ ] Create `backend/alembic.ini` + `backend/migrations/env.py`
   - [ ] Create `backend/migrations/versions/jg_0001_schema.py` (schemas `journeyguard`, `mock_hospital`, DEV-ONLY `public.patients`, `external_events`, `pending_tasks` with `'READY'`, `ck_confirmed_is_verified`, `trg_events_immutable`, `trg_sim_synthetic` `SECURITY DEFINER`, `jg_app`/`jg_sim` grants)
   - [ ] Create `backend/migrations/versions/jg_0002_demo_seed.py` & `seed/jg_seed.sql` (`PAT-1001`, `JRN-1001` synthetic, `DOC-200`, `SLOT-200-A/B/F1`, `LAB-3001`)
 - **M2.2 Models & Pure Workflow Layer (No I/O)** — `not started`
