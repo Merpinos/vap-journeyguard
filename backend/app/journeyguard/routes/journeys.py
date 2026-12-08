@@ -177,9 +177,12 @@ async def list_patients(
     """
     sees_all = actor.role in ("staff", "admin", "system", "engine", "worker", "voice_agent")
     async with uow_factory() as uow:
-        stmt = select(Patient).order_by(Patient.patient_id.asc()).limit(limit)
+        stmt = select(Patient).order_by(Patient.patient_id.asc())
         if phone:
+            # Bounded by the phone filter; the limit is applied after sorting by recency below.
             stmt = stmt.where(Patient.phone == "".join(ch for ch in phone if ch.isdigit())[-10:])
+        else:
+            stmt = stmt.limit(limit)
         p_rows = (await uow.session.execute(stmt)).scalars().all()
         items: list[dict[str, Any]] = []
         for pat in p_rows:
@@ -210,8 +213,14 @@ async def list_patients(
                     "state": j.state if j else None,
                     "needs_human": bool(j.needs_human) if j else False,
                     "is_synthetic": bool(j.is_synthetic) if j else False,
+                    "journey_opened_at": j.opened_at.isoformat() if j and j.opened_at else None,
                 }
             )
+        if phone:
+            # Several records can share a phone (re-registration, family members): newest journey first,
+            # so caller verification lands on the record the caller is actually using.
+            items.sort(key=lambda it: it["journey_opened_at"] or "", reverse=True)
+            items = items[:limit]
         return {"items": items}
 
 

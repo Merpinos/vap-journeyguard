@@ -11,6 +11,7 @@ retrieval, the JourneyGuard engine and the mock hospital. Needs Postgres, Redis 
 import argparse
 import asyncio
 from datetime import datetime, timezone
+import itertools
 import json
 from pathlib import Path
 import random
@@ -36,6 +37,10 @@ HYGIENE_RE = re.compile(r"\bPAT-[A-Z0-9]|\bSLOT-[A-Z0-9]|\bDOC-\d|\[REDACTED", r
 REPORT_DIR = Path(__file__).resolve().parents[2] / "docs" / "journeyguard"
 
 
+# Each setup booking takes a different slot so concurrent scenarios never race for one.
+_SETUP_SLOT_INDEX = itertools.count()
+
+
 def fresh_phone() -> str:
     return "9" + "".join(random.choice("0123456789") for _ in range(9))
 
@@ -54,7 +59,8 @@ async def setup_returning(
     future = sorted((s for s in slots if str(s["starts_at"]) > now), key=lambda s: s["starts_at"])
     if not future:
         return "no open future slot for setup booking"
-    slot = future[0]
+    # Concurrent scenarios must not race for the same slot (the mock hospital answers a lost race with a 5xx).
+    slot = future[next(_SETUP_SLOT_INDEX) % len(future)]
     b = await client.post(
         f"{API}/journeys/{journey_id}/appointments",
         json={"doctor_id": slot["doctor_id"], "slot_id": slot["slot_id"]},
