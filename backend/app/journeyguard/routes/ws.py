@@ -2,7 +2,7 @@ import asyncio
 import json
 from uuid import UUID
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, WebSocket
 import redis.asyncio as aioredis
 
 from app.journeyguard.config import settings
@@ -24,21 +24,41 @@ async def _authenticate_ws(websocket: WebSocket):
 
 
 async def _stream_channel(websocket: WebSocket, channel: str) -> None:
+    """Relay Redis pub/sub messages to the socket until the client disconnects.
+
+    The client-side receive loop runs alongside the relay so a closed browser tab is noticed
+    immediately; otherwise the subscriber (and its Redis connection) would linger until the
+    next message happened to be published on the channel.
+    """
     redis_client = aioredis.from_url(settings.REDIS_URL, decode_responses=True)
     pubsub = redis_client.pubsub()
     await pubsub.subscribe(channel)
-    try:
+
+    async def _relay() -> None:
         while True:
             message = await pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0)
             if message and message.get("data"):
                 await websocket.send_text(str(message["data"]))
-            await asyncio.sleep(0.05)
-    except WebSocketDisconnect:
-        pass
+
+    async def _watch_client() -> None:
+        while True:
+            frame = await websocket.receive()
+            if frame.get("type") == "websocket.disconnect":
+                return
+
+    tasks = {asyncio.create_task(_relay()), asyncio.create_task(_watch_client())}
+    try:
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
     finally:
-        await pubsub.unsubscribe(channel)
-        await pubsub.aclose()
-        await redis_client.aclose()
+        for t in tasks:
+            t.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        try:
+            await pubsub.unsubscribe(channel)
+            await pubsub.aclose()
+            await redis_client.aclose()
+        except Exception:
+            pass
 
 
 @router.websocket("/ws/staff")

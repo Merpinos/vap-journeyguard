@@ -1,3 +1,5 @@
+import asyncio
+import hashlib
 import json
 import math
 import re
@@ -9,6 +11,7 @@ import httpx
 from app.journeyguard.config import settings
 
 _KB_PATH = Path(__file__).resolve().parent / "data" / "hospital_knowledge.json"
+_CACHE_DIR = Path(__file__).resolve().parents[2] / ".cache"
 _TOKEN_RE = re.compile(r"[a-z0-9]+", re.IGNORECASE)
 
 
@@ -33,27 +36,72 @@ class HospitalKnowledgeBase:
         path = kb_path or _KB_PATH
         self.docs: list[dict[str, str]] = json.loads(path.read_text(encoding="utf-8"))
         self._doc_embeddings: dict[str, list[float]] = {}
+        self._http: httpx.AsyncClient | None = None
+        self._http_loop: asyncio.AbstractEventLoop | None = None
+        self._corpus = [f"{d['title']}\n{d['content']}" for d in self.docs]
+        digest = hashlib.sha256(
+            (settings.OPENAI_EMBEDDING_MODEL + "\n" + "\n---\n".join(self._corpus)).encode("utf-8")
+        ).hexdigest()[:16]
+        self._cache_path = _CACHE_DIR / f"kb_embeddings_{digest}.json"
+
+    def _load_cached_embeddings(self) -> bool:
+        try:
+            cached = json.loads(self._cache_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        if all(d["doc_id"] in cached for d in self.docs):
+            self._doc_embeddings = {d["doc_id"]: cached[d["doc_id"]] for d in self.docs}
+            return True
+        return False
+
+    async def _ensure_doc_embeddings(self) -> bool:
+        if len(self._doc_embeddings) == len(self.docs):
+            return True
+        if self._load_cached_embeddings():
+            return True
+        vecs = await self._embed_batch(self._corpus)
+        if not vecs or len(vecs) != len(self.docs):
+            return False
+        self._doc_embeddings = {d["doc_id"]: v for d, v in zip(self.docs, vecs)}
+        try:
+            _CACHE_DIR.mkdir(parents=True, exist_ok=True)
+            self._cache_path.write_text(json.dumps(self._doc_embeddings), encoding="utf-8")
+        except OSError:
+            pass
+        return True
+
+    async def warm(self) -> None:
+        """Load or compute document embeddings ahead of the first caller question."""
+        if settings.OPENAI_API_KEY:
+            await self._ensure_doc_embeddings()
+
+    def _get_http(self) -> httpx.AsyncClient:
+        # Reuse one keep-alive connection per event loop: a fresh client per query costs a TLS handshake.
+        loop = asyncio.get_running_loop()
+        if self._http is None or self._http.is_closed or self._http_loop is not loop:
+            self._http = httpx.AsyncClient(timeout=12.0)
+            self._http_loop = loop
+        return self._http
 
     async def _embed_batch(self, texts: list[str]) -> list[list[float]] | None:
         if not settings.OPENAI_API_KEY:
             return None
         try:
-            async with httpx.AsyncClient(timeout=12.0) as client:
-                resp = await client.post(
-                    f"{settings.OPENAI_BASE_URL.rstrip('/')}/embeddings",
-                    headers={
-                        "Authorization": f"Bearer {settings.OPENAI_API_KEY}",
-                        "Content-Type": "application/json",
-                    },
-                    json={
-                        "model": settings.OPENAI_EMBEDDING_MODEL,
-                        "input": texts,
-                    },
-                )
-                if resp.status_code != 200:
-                    return None
-                data = resp.json().get("data") or []
-                return [list(item["embedding"]) for item in sorted(data, key=lambda x: x["index"])]
+            resp = await self._get_http().post(
+                f"{settings.OPENAI_BASE_URL.rstrip('/')}/embeddings",
+                headers={
+                    "Authorization": f"Bearer {settings.OPENAI_API_KEY}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": settings.OPENAI_EMBEDDING_MODEL,
+                    "input": texts,
+                },
+            )
+            if resp.status_code != 200:
+                return None
+            data = resp.json().get("data") or []
+            return [list(item["embedding"]) for item in sorted(data, key=lambda x: x["index"])]
         except Exception:
             return None
 
@@ -102,14 +150,7 @@ class HospitalKnowledgeBase:
             return []
 
         if settings.OPENAI_API_KEY:
-            if len(self._doc_embeddings) != len(self.docs):
-                corpus = [f"{d['title']}\n{d['content']}" for d in self.docs]
-                vecs = await self._embed_batch(corpus)
-                if vecs and len(vecs) == len(self.docs):
-                    for d, v in zip(self.docs, vecs):
-                        self._doc_embeddings[d["doc_id"]] = v
-
-            if len(self._doc_embeddings) == len(self.docs):
+            if await self._ensure_doc_embeddings():
                 q_vecs = await self._embed_batch([query.strip()])
                 if q_vecs:
                     qv = q_vecs[0]
