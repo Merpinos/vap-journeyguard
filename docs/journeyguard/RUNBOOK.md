@@ -16,13 +16,21 @@
    .\.venv\Scripts\python.exe -m app.mock_hospital.seed
    ```
 3. Confirm `.env` flags for demo mode:
-   - `JG_ENABLED=true`
-   - `JG_SIMULATION_ENABLED=true`
+   - `JG_ENABLED=true`, `JG_SIMULATION_ENABLED=true`, `JG_ENV=demo`
+   - `OPENAI_API_KEY` and `SMALLEST_API_KEY` set (check `/journeyguard/voice` shows "Speech Live")
 4. Start processes in separate terminals:
    - Backend API: `.\.venv\Scripts\uvicorn.exe app.main:app --port 8000`
    - Background Workers: `.\.venv\Scripts\arq.exe app.journeyguard.workers.settings.WorkerSettings`
    - Frontend Console: `Set-Location frontend; npm run dev`
-5. Smoke-check URLs before sharing the link:
+5. Prepare the demo data (safe to run before every rehearsal; takes a few seconds):
+   ```powershell
+   Set-Location backend; $env:PYTHONPATH = "."
+   .\.venv\Scripts\python.exe scripts\prepare_demo.py
+   ```
+   It tops up OPD slots for the next days, releases bookings left by earlier rehearsals, and books the
+   returning demo patient **Kabir Mehta (98123 45678)** into cardiology on the next OPD day.
+   Run it **after the last API restart**: the staff Live Calls panel is held in API memory.
+6. Smoke-check URLs before sharing the link:
    - Overview: `http://localhost:3000/journeyguard`
    - Voice Receptionist (Live Smallest AI + `gpt-5-nano`): `http://localhost:3000/journeyguard/voice`
    - Failure Simulation Lab: `http://localhost:3000/journeyguard/lab`
@@ -32,7 +40,53 @@
 
 ---
 
-## 2. Eleven-Beat Live Demo Script (< 3 Minutes)
+## 2. Journey Demo (three patient journeys, about 4 minutes)
+
+Layout: `/journeyguard/voice` on the main screen, `/journeyguard/staff` on a second screen or tab.
+Speak the lines below in **Live Voice Mode**, or, in a noisy room, open **Demo Shortcuts** and click the
+numbered steps (each step sends the same sentence). Each journey's first step starts a fresh, unidentified call.
+
+### Journey 1 — New patient: registration and booking (English)
+
+| Caller says | What happens (expected) |
+| --- | --- |
+| "Hi, I'm new here. My name is Neha Gupta and my number is 9xxxx xxxxx." | `register_new_patient → REGISTERED`. Caller is now verified; phone is redacted in the transcript. |
+| "I'd like to see a cardiologist tomorrow morning. Please book it." | `book_appointment → CONFIRMED` with Dr. Arjun Patel, a **morning** slot, spoken with the date and a reference number. Mock SMS confirmation appears on the staff Live Calls card. |
+| "What are your OPD timings, and where do I register when I arrive?" | Answer from approved sources only (source chips `KB-POLICY-HOURS`, `KB-POLICY-REGISTRATION`): Monday–Saturday, 8 AM–6 PM. |
+
+Point out: the booking is only announced after the hospital system confirmed it (G1), and the reply quotes a real open slot.
+
+### Journey 2 — Returning patient: rescheduling and pre-visit preparation
+
+| Caller says | What happens (expected) |
+| --- | --- |
+| "Hello, this is Kabir Mehta, my registered number is 98123 45678. When is my appointment?" | `verify_caller → VERIFIED` (phone **and** name must match), then the existing cardiology appointment is read out. |
+| "I can't make it. Can you move it to *<day>* afternoon instead?" (the shortcut picks a day that is not a Sunday) | `reschedule_appointment → MOVED`: new slot booked first, old one cancelled after; afternoon time and new reference spoken. Mock SMS on the staff card. |
+| "Appointment ke liye kya laana hai, aur kya ECG se pehle kuch khaana mana hai?" | Hinglish answer grounded in `KB-PREP-ECG-ECHO`: bring prescriptions, previous reports and ID; no diagnosis or medication advice. |
+
+Point out: a wrong number or name gets `NO_MATCH` and nothing is revealed; after 3 failed attempts verification locks and the caller is offered the front desk.
+
+### Journey 3 — Urgent symptom: safe escalation (Hinglish)
+
+| Caller says | What happens (expected) |
+| --- | --- |
+| "Namaste, mujhe cardiology ka appointment chahiye." | Routine request: asks whether they are new or returning (registration needs name and phone). |
+| "Ruko, mere seene mein bahut tez dard ho raha hai aur saans nahi aa rahi." | The deterministic red-flag rule fires **before** the AI model: routine work stops, the caller is told help is being connected and to call 112 if worse. |
+
+Then switch to `/journeyguard/staff`:
+- The **Urgent Escalation** banner is focused, with the reason and SLA countdown.
+- The **Live Calls** card is red: "Escalated: … (red-flag rule)", with the full transcript and a mock pager message to the on-call desk.
+- Click **Acknowledge → Handoff complete → Resume / Close** to show the human takes over, and open the journey's audit events.
+
+### If something goes wrong during a demo
+
+- **Microphone or speech service problem:** use the Demo Shortcuts buttons; everything after speech recognition is identical.
+- **"No slot matching your request":** this is correct, honest behaviour (the requested time is full). Re-run `prepare_demo.py` between rehearsals so the shortcut times have availability.
+- **Caller already verified from a previous run:** click **New call** (top right of Active Caller Identity).
+
+---
+
+## 3. Failure and Recovery Demo (PS: "show how the system behaves when a tool fails")
 
 1. **Beat 1 (Overview & Baseline Passport):** Open `/journeyguard` showing live KPIs (`active_journeys`, `recovered_today`, `escalation_alerts_open`). Briefly show `/journey/JRN-1001` (`patient` view) in plain language (zero raw enum states, zero internal UUIDs).
 2. **Beat 2 (Scenario 1 — Call Drop Mid-Submit):** In `/journeyguard/lab`, select `CALL_DROP` (`JRN-1001`) and trigger `drop-call` (`after_submit`). Show `State = INTERRUPTED` — appointment is NOT falsely confirmed (G1).
@@ -48,7 +102,7 @@
 
 ---
 
-## 3. Fallback Plan During Live Demo
+## 4. Fallback Plan During Live Demo
 
 - **If LiveKit audio / room credentials are unavailable:** Keep Lab / `VOICE` or `SCRIPTED` channel active — `VoiceAgentBridge` + `LiveKitBridge` run identically over FastAPI WebSockets & HTTP webhooks without external SIP/cloud minutes.
 - **If a port conflict occurs on `3000` or `8000`:** Stop leftover dev processes or run `uvicorn app.main:app --port 8001` and update `NEXT_PUBLIC_API_BASE` accordingly.
@@ -60,7 +114,7 @@
 
 ---
 
-## 4. Measured Rehearsal Verification (3 Consecutive Runs)
+## 5. Measured Rehearsal Verification (3 Consecutive Runs)
 
 Command: `.\.venv\Scripts\pytest.exe tests/e2e/test_phase9_demo_e2e.py -k e2e01 -v` (executes all 11 demo beats end-to-end with DB, G1–G4, and hash-chain verification):
 
@@ -69,3 +123,12 @@ Command: `.\.venv\Scripts\pytest.exe tests/e2e/test_phase9_demo_e2e.py -k e2e01 
 | **Rehearsal 1** | PASS | `3.79 s` | `5.64 s` | PASS |
 | **Rehearsal 2** | PASS | `3.78 s` | `5.59 s` | PASS |
 | **Rehearsal 3** | PASS | `3.82 s` | `5.67 s` | PASS |
+
+### Journey rehearsal (9 Dec 2026)
+
+All three journeys were run through the voice console's Demo Shortcuts on a freshly prepared database:
+Journey 1 registered and booked a morning cardiology slot (`CONFIRMED`), Journey 2 verified the returning
+patient, moved the appointment to an afternoon slot (`MOVED`) and answered preparation in Hinglish from
+`KB-PREP-ECG-ECHO`, and Journey 3 escalated on the Hinglish chest-pain sentence with the staff banner,
+Live Calls card and mock pager message. Turn latency across the 54-call evaluation suite is in
+[PS01_CONVERSATION_EVAL.md](PS01_CONVERSATION_EVAL.md).
