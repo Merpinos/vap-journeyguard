@@ -237,9 +237,9 @@ export interface EscalationItem {
   urgency: string;
   status: string;
   concern_summary: string | null;
-  unfinished_request: string | null;
+  unfinished_request: string | Record<string, unknown> | null;
   triggered_at: string;
-  ack_deadline_at: string;
+  ack_deadline_at: string | null;
   acknowledged_by: string | null;
 }
 
