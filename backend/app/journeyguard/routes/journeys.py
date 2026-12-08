@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy import select
 
 from app.journeyguard.config import settings
-from app.journeyguard.deps.auth import Actor, assert_journey_access, require_roles
+from app.journeyguard.deps.auth import Actor, assert_journey_access, can_access_journey, require_roles
 from app.journeyguard.deps.services import get_booking_service, get_gateway, get_uow_factory
 from app.journeyguard.gateways.hospital_gateway import HospitalGateway
 from app.journeyguard.models import Patient, PatientJourney
@@ -156,7 +156,8 @@ async def list_available_slots(
     slots = [_enrich_slot_ist(s) for s in await gateway.list_slots(doctor_id=doctor_id)]
     if department:
         dept_l = department.strip().lower()
-        slots = [s for s in slots if dept_l in str(s.get("department", "")).lower()]
+        # Whole-name match: a substring test would let "ENT" match "GastroENTerology".
+        slots = [s for s in slots if str(s.get("department", "")).strip().lower() == dept_l]
     if only_open:
         slots = [s for s in slots if s.get("status") == "OPEN"]
     return {"slots": slots}
@@ -165,16 +166,21 @@ async def list_available_slots(
 @router.get("/patients")
 async def list_patients(
     limit: int = Query(default=50, le=100),
+    phone: str | None = Query(default=None, description="Exact 10-digit registered phone (caller verification)"),
     actor: Actor = Depends(require_roles("patient", "caregiver", "voice_agent", "staff", "admin", "judge")),
     uow_factory: UnitOfWorkFactory = Depends(get_uow_factory),
 ) -> dict[str, Any]:
-    """List patients and their active/latest JourneyGuard state for UI identity switching."""
+    """List patients and their active/latest JourneyGuard state for UI identity switching.
+
+    Records are filtered to what the actor may see: a patient or caregiver only sees their own
+    patient, a judge only synthetic journeys. Inaccessible records are skipped, not 403'd.
+    """
+    sees_all = actor.role in ("staff", "admin", "system", "engine", "worker", "voice_agent")
     async with uow_factory() as uow:
-        p_rows = (
-            await uow.session.execute(
-                select(Patient).order_by(Patient.patient_id.asc()).limit(limit)
-            )
-        ).scalars().all()
+        stmt = select(Patient).order_by(Patient.patient_id.asc()).limit(limit)
+        if phone:
+            stmt = stmt.where(Patient.phone == "".join(ch for ch in phone if ch.isdigit())[-10:])
+        p_rows = (await uow.session.execute(stmt)).scalars().all()
         items: list[dict[str, Any]] = []
         for pat in p_rows:
             j = await uow.journeys.get_active_for_patient(pat.patient_id)
@@ -188,11 +194,11 @@ async def list_patients(
                     )
                 ).scalars().all()
                 j = j_rows[0] if j_rows else None
-            if j is not None:
-                try:
-                    assert_journey_access(actor, j)
-                except Forbidden:
+            if j is None:
+                if not sees_all and actor.patient_id != pat.patient_id:
                     continue
+            elif not can_access_journey(actor, j):
+                continue
             items.append(
                 {
                     "patient_id": pat.patient_id,

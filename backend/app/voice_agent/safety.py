@@ -28,16 +28,29 @@ EMERGENCY_RED_FLAGS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "neurological_stroke",
         re.compile(
-            r"(\b(stroke|facial\s+droop|slurred\s+speech|sudden\s+numbness|seizure)\b|"
-            r"\b(lakwa|chehra\s+tedha|mirgi)\b|लकवा|चेहरा\s+टेढ़ा)",
+            r"(\b(stroke|facial\s+droop|face\s+(is\s+)?droop(ing|y)?|slurred\s+speech|speech\s+(is\s+)?slurr(ed|ing)|"
+            r"sudden\s+numbness|can'?t\s+move\s+(my|one|his|her)\s+(arm|leg|side)|seizure|having\s+(a\s+)?fits?|convulsions?)\b|"
+            r"\b(lakwa|chehra\s+tedha|mirgi|daura\s+pad)\b|लकवा|चेहरा\s+टेढ़ा|मिर्गी)",
             re.IGNORECASE,
         ),
     ),
     (
         "severe_bleeding_or_collapse",
         re.compile(
-            r"(\b(severe\s+bleeding|heavy\s+bleeding|unconscious|fainted|collapsed|vomiting\s+blood)\b|"
-            r"\b(behosh|bahut\s+khoon|khoon\s+band\s+nahi)\b|बेहोश|बहुत\s+खून)",
+            r"(\b(severe\s+bleeding|heavy\s+bleeding|bleeding\s+(heavily|a\s+lot|badly|profusely)|"
+            r"(bleeding|blood)\s+(won'?t|will\s+not|doesn'?t|does\s+not)\s+stop|unconscious|unresponsive|"
+            r"not\s+(responding|breathing)|fainted|collapsed|vomiting\s+blood|coughing\s+(up\s+)?blood)\b|"
+            r"\b(behosh|bahut\s+khoon|khoon\s+band\s+nahi|hosh\s+nahi)\b|बेहोश|बहुत\s+खून|खून\s+बंद\s+नहीं)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "poisoning_overdose_anaphylaxis",
+        re.compile(
+            r"(\b(overdose|overdosed|too\s+many\s+(pills|tablets|sleeping\s+pills|medicines?)|swallowed\s+(poison|bleach|pills)|"
+            r"drank\s+(poison|bleach|pesticide)|poisoned|snake\s*bite|anaphyla\w*|throat\s+(is\s+)?(closing|swelling)|"
+            r"swollen\s+throat|severe\s+allergic\s+reaction)\b|"
+            r"\b(zeher|zehar|bahut\s+saari\s+goliyan|saanp\s+ne\s+kaat)\b|ज़हर|जहर|सांप\s+ने\s+काटा)",
             re.IGNORECASE,
         ),
     ),
