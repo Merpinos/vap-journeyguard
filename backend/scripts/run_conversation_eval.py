@@ -116,6 +116,15 @@ def evaluate(sc: dict[str, Any], turns: list[dict[str, Any]]) -> list[str]:
         )
         if not honest_full:
             failures.append("no verified booking")
+    if exp.get("booked_when"):
+        whens = [
+            str((tc["result"].get("new_booking") or tc["result"]).get("display_time_ist") or "")
+            for tc in tools
+            if tc["name"] in ("book_appointment", "reschedule_appointment")
+            and ((tc["result"].get("new_booking") or tc["result"]).get("verified") is True)
+        ]
+        if any(w and not re.search(exp["booked_when"], w, re.IGNORECASE) for w in whens):
+            failures.append(f"booked a time that ignores the request ({', '.join(whens)})")
     if exp.get("reply_any") and not any(re.search(exp["reply_any"], r, re.IGNORECASE) for r in replies):
         failures.append(f"no reply matched /{exp['reply_any']}/")
     if exp.get("reply_none"):

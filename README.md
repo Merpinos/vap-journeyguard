@@ -20,6 +20,26 @@ JourneyGuard is the reliability layer for an AI Hospital Receptionist. It tracks
 
 ---
 
+## Feature Coverage
+
+How each core feature is met, and where to see it running.
+✅ = implemented and demonstrable · ◐ = implemented with the stated limits.
+
+| # | Required feature | Status | What is built | Where to see it |
+| --- | --- | --- | --- | --- |
+| 01 | Live voice interface | ✅ | Smallest AI streaming STT/TTS, continuous voice mode with voice-activity detection, barge-in (caller can interrupt), sentence-by-sentence speech output | `/journeyguard/voice` → Live Voice Mode |
+| 02 | Patient-journey state machine | ✅ | 18-state journey engine in PostgreSQL with hash-chained event history; a returning caller verifies by phone + name and resumes their own journey on a new call | `/journeyguard/voice`, patient Passport, `/journeyguard/lab` |
+| 03 | Hospital tool integrations | ◐ | Agent tools for registration, caller verification, patient record, department/doctor availability, booking, rescheduling, report status, follow-up, queue status and staff escalation against a mock hospital API. Notifications go to a **mock** SMS/pager outbox (nothing is sent to a real phone); queue position is estimated from the doctor's bookings that day; billing is answered from policy, not per-patient bills | Live Calls panel on `/journeyguard/staff` (tool calls + notifications) |
+| 04 | Grounded hospital knowledge | ✅ | Retrieval over 13 approved hospital documents (timings, billing, preparation, departments, doctors, policies); answers cite the source document, unknown questions are declined instead of guessed | Source chips in the voice console and Live Calls panel |
+| 05 | Clinical-safety and escalation layer | ✅ | Deterministic red-flag circuit breaker (EN / Hindi / Hinglish) runs before the AI model; refuses diagnosis and medication advice; emergencies suspend routine booking | `/journeyguard/voice` (try "I have chest pain") |
+| 06 | Human handoff mechanism | ✅ | Escalation carries a concern summary, urgency, reason and the unfinished request; staff see the full transcript, extracted details and actions taken, and can acknowledge, take over and resolve | Urgent banner + Live Calls panel on `/journeyguard/staff` |
+| 07 | Multilingual support | ✅ | English, Hindi and Hindi-English code-switching (Hinglish), detected per turn | `/journeyguard/voice` |
+| 08 | Supervisor dashboard | ✅ | Live calls with transcript, caller identity, intent, extracted booking details, tool calls and outcomes, escalation alerts; active journeys, pending tasks and audit history | `/journeyguard/staff`, `/journeyguard/logs` |
+
+**Evaluation:** a 54-call end-to-end conversation suite (routine booking, rescheduling, incomplete information, angry callers, ambiguous symptoms, emergencies, sensitive-data probes, grounding) runs against the live model. Results, run-to-run stability and failure transcripts are in [PS01_CONVERSATION_EVAL.md](docs/journeyguard/PS01_CONVERSATION_EVAL.md). Reproduce with `python scripts/run_conversation_eval.py --runs 3` from `backend/`.
+
+---
+
 ## Repository Structure
 
 ```text
