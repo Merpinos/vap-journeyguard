@@ -1,7 +1,7 @@
 # JourneyGuard Implementation Progress
 
 - **Last Updated:** 2026-12-08
-- **Current Phase:** Phase 2 — Database & Journey State Model (`in progress` — M2.1 prerequisites downloaded; Docker/Postgres needed for DB gate)
+- **Current Phase:** Phase 2 — Database & Journey State Model (`done` — ready for Phases 3 & 4)
 - **Cut-Line Priority:** (1) G1/G2 enforcement + tests -> (2) Scenarios 1–3 + audit trail -> (3) Scenario 5 escalation -> (4) Scenario 4 report dependency -> (5) Passport polish -> (6) Live LiveKit drop.
 
 ---
@@ -11,7 +11,7 @@
 | Phase | Name | Status | Dependencies | Gate ("Done When") |
 | --- | --- | --- | --- | --- |
 | **1** | Repository & architecture understanding | `done` | Repo access | Audit doc (`REPO_AUDIT.md`) + contracts (`CONTRACTS.md`) complete; all assumptions confirmed or given named adapters |
-| **2** | Database & journey state model | `in progress` | Phase 1 (I1) + local Postgres | `UT-01`–`UT-07`, `IT-02`, `IT-03`, `IT-04` pass against real PostgreSQL |
+| **2** | Database & journey state model | `done` | Phase 1 (I1) + local Postgres | `UT-01`–`UT-07`, `IT-02`, `IT-03`, `IT-04` pass against real PostgreSQL |
 | **3** | JourneyGuard backend engine | `not started` | Phase 2, I3, I4, Phase 4 initial mock | `DB-01`–`DB-04`, `ID-01`–`ID-03`, `SR-01`–`SR-07`, `RP-01`–`RP-05`, `EM-01`–`EM-06` pass |
 | **4** | Mock hospital APIs | `not started` | I10 (start in parallel with Phase 3) | `ID-02`, `FI-01`–`FI-05` pass |
 | **5** | Failure Simulation Lab frontend | `not started` | Phases 3 & 4 | All 5 scenarios show all assertions green; `FE-01` passes |
@@ -35,20 +35,20 @@
   - [x] Write `docs/journeyguard/CONTRACTS.md` (interfaces I1–I13, G1–G4, canonical API surface, TBC ownership defaults)
   - [x] Create `docs/journeyguard/PROGRESS.md` with 10-phase milestones and 51-test tracking matrix
 
-### Phase 2: Database & Journey State Model — `in progress`
-- **M2.1 Infrastructure & Migrations** — `in progress`
+### Phase 2: Database & Journey State Model — `done`
+- **M2.1 Infrastructure & Migrations** — `done`
   - [x] Create `infra/docker-compose.jg.yml` & `infra/postgres-init.sql` (PostgreSQL 16 + Redis 7 + least-privilege role init)
   - [x] Create `backend/requirements.txt`, `backend/.env.example`, and install Python prerequisites in `backend/.venv`
-  - [ ] Create `backend/alembic.ini` + `backend/migrations/env.py`
-  - [ ] Create `backend/migrations/versions/jg_0001_schema.py` (schemas `journeyguard`, `mock_hospital`, DEV-ONLY `public.patients`, `external_events`, `pending_tasks` with `'READY'`, `ck_confirmed_is_verified`, `trg_events_immutable`, `trg_sim_synthetic` `SECURITY DEFINER`, `jg_app`/`jg_sim` grants)
-  - [ ] Create `backend/migrations/versions/jg_0002_demo_seed.py` & `seed/jg_seed.sql` (`PAT-1001`, `JRN-1001` synthetic, `DOC-200`, `SLOT-200-A/B/F1`, `LAB-3001`)
-- **M2.2 Models & Pure Workflow Layer (No I/O)** — `not started`
-  - [ ] Implement `backend/app/journeyguard/models.py`
-  - [ ] Implement `backend/app/journeyguard/workflow/states.py`, `state_machine.py`, `guards.py`, `next_actions.py`
-  - [ ] Implement `backend/app/journeyguard/security/redaction.py`, `hashing.py`
-- **M2.3 Phase 2 Verification Gate** — `not started`
-  - [ ] Pass `UT-01` through `UT-07`
-  - [ ] Pass `IT-02`, `IT-03`, `IT-04` against real PostgreSQL
+  - [x] Create `backend/alembic.ini` + `backend/migrations/env.py`
+  - [x] Create `backend/migrations/versions/jg_0001_schema.py` (schemas `journeyguard`, `mock_hospital`, DEV-ONLY `public.patients`, `external_events`, `pending_tasks` with `'READY'`, `ck_confirmed_is_verified`, `trg_events_immutable`, `trg_sim_synthetic` `SECURITY DEFINER`, `jg_app`/`jg_sim` grants)
+  - [x] Create `backend/migrations/versions/jg_0002_demo_seed.py` & `seed/jg_seed.sql` (`PAT-1001`, `JRN-1001` synthetic, `DOC-200`, `SLOT-200-A/B/F1`, `LAB-3001`)
+- **M2.2 Models & Pure Workflow Layer (No I/O)** — `done`
+  - [x] Implement `backend/app/journeyguard/models.py`
+  - [x] Implement `backend/app/journeyguard/workflow/states.py`, `state_machine.py`, `guards.py`, `next_actions.py`
+  - [x] Implement `backend/app/journeyguard/security/redaction.py`, `hashing.py`
+- **M2.3 Phase 2 Verification Gate** — `done`
+  - [x] Pass `UT-01` through `UT-07`
+  - [x] Pass `IT-02`, `IT-03`, `IT-04` against real PostgreSQL
 
 ### Phase 3: JourneyGuard Backend Engine — `not started`
 - **M3.1 Foundation, Auth, UoW & Gateways** — `not started`
@@ -115,18 +115,18 @@
 
 | ID | Type | Phase | Status | Notes |
 | --- | --- | --- | --- | --- |
-| `UT-01` | Unit | Phase 2 | NOT RUN | `derive_key` determinism & sensitivity |
-| `UT-02` | Unit | Phase 2 | NOT RUN | `decide()` over all state pairs |
-| `UT-03` | Unit | Phase 2 | NOT RUN | `g_confirm` verification guard |
-| `UT-04` | Unit | Phase 2 | NOT RUN | Routine transitions blocked from `ESCALATED` |
-| `UT-05` | Unit | Phase 2 | NOT RUN | Backoff bounds & jitter |
-| `UT-06` | Unit | Phase 2 | NOT RUN | Payload redaction & whitelist |
-| `UT-07` | Unit | Phase 2 | NOT RUN | Hash chain `verify_chain` tamper detection |
+| `UT-01` | Unit | Phase 2 | PASS | `derive_key` determinism & sensitivity |
+| `UT-02` | Unit | Phase 2 | PASS | `decide()` over all state pairs |
+| `UT-03` | Unit | Phase 2 | PASS | `g_confirm` verification guard |
+| `UT-04` | Unit | Phase 2 | PASS | Routine transitions blocked from `ESCALATED` |
+| `UT-05` | Unit | Phase 2 | PASS | Backoff bounds & jitter |
+| `UT-06` | Unit | Phase 2 | PASS | Payload redaction & whitelist |
+| `UT-07` | Unit | Phase 2 | PASS | Hash chain `verify_chain` tamper detection |
 | `UT-08` | Unit | Phase 3 | NOT RUN | Gateway outcome classification |
 | `IT-01` | Integration | Phase 3 | NOT RUN | Happy-path booking |
-| `IT-02` | Database | Phase 2 | NOT RUN | `ck_confirmed_is_verified` rejects unverified `CONFIRMED` |
-| `IT-03` | Database | Phase 2 | NOT RUN | `trg_events_immutable` blocks `UPDATE`/`DELETE` |
-| `IT-04` | Integration | Phase 2 | NOT RUN | `uq_one_open_journey` blocks second open journey |
+| `IT-02` | Database | Phase 2 | PASS | `ck_confirmed_is_verified` rejects unverified `CONFIRMED` |
+| `IT-03` | Database | Phase 2 | PASS | `trg_events_immutable` blocks `UPDATE`/`DELETE` |
+| `IT-04` | Integration | Phase 2 | PASS | `uq_one_open_journey` blocks second open journey |
 | `DB-01` | Transaction | Phase 3 | NOT RUN | 10 concurrent identical booking requests |
 | `DB-02` | Transaction | Phase 3 | NOT RUN | Same patient + slot under different key (L2) |
 | `DB-03` | Transaction | Phase 3 | NOT RUN | Forced exception inside TX2 -> sweeper completes once |
@@ -180,6 +180,6 @@
 
 ## 5. Blockers, Operational Prerequisites & Working Assumptions
 
-1. **Runtime Prerequisite for Phase 2 DB Gate (`IT-02`, `IT-03`, `IT-04`):** Neither `docker`, `psql`, nor `redis-server` is currently installed/listening on this Windows host. Phase 2's SQL/migration/model/workflow files and unit tests (`UT-01`–`UT-07`) can be written and executed with Python 3.13, **but passing the real-PostgreSQL tests (`IT-02`–`IT-04` and Phase 3+ DB/integration tests) requires Docker Desktop (with PostgreSQL 16 + Redis 7) or local PostgreSQL 14+ & Redis 7 running on `localhost:5432` and `localhost:6379`.**
+1. **Runtime Prerequisite Resolved:** Docker Desktop + `postgres:16-alpine` (port 5432) and `redis:7-alpine` (port 6379) are running cleanly via `infra/docker-compose.jg.yml`.
 2. **Main Project Absence:** Repository started empty except `README.md`. DEV-ONLY `public.patients`, `mock_hospital.*`, HS256 dev JWT auth, and reference voice-agent tool wrapper are isolated behind named adapters (`PatientAdapter`, `HospitalGateway`, `deps/auth.py`, `voice_agent/tools.py`) so main-project code can plug in cleanly later.
 3. **Human Confirmations Pending (`[TBC]`):** Team module owners and freeze deadline in `CONTRACTS.md` Section 4. Proceeding on blueprint defaults.

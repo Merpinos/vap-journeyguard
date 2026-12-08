@@ -1,0 +1,37 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class JGSettings(BaseSettings):
+    """Configuration for JourneyGuard loaded from environment or backend/.env."""
+
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    ADMIN_DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/hospital"
+    DATABASE_URL: str = "postgresql+asyncpg://jg_app:change_me@localhost:5432/hospital"
+    SIM_DATABASE_URL: str = "postgresql+asyncpg://jg_sim:change_me@localhost:5432/hospital"
+    REDIS_URL: str = "redis://localhost:6379/0"
+
+    JG_ENABLED: bool = True
+    JG_ENV: str = "demo"
+    JG_SIMULATION_ENABLED: bool = True
+
+    JG_JWT_SECRET: str = "dev-only-change-me"
+    JG_JWT_ALGORITHM: str = "HS256"
+    JG_WEBHOOK_HMAC_SECRET: str = "dev-only-change-me"
+
+    MOCK_HOSPITAL_BASE_URL: str = "http://localhost:8000/mock-hospital/v1"
+    JG_HOSPITAL_TIMEOUT_S: float = 3.0
+    JG_RETRY_BASE_S: float = 5.0
+    JG_RETRY_CAP_S: float = 300.0
+    JG_RETRY_JITTER_S: float = 3.0
+    JG_MAX_ATTEMPTS: int = 5
+    JG_VERIFY_FIRST_DELAY_S: float = 30.0
+    JG_REPORT_POLL_INTERVAL_S: float = 15.0
+    ESCALATION_ACK_TIMEOUT_S: float = 30.0
+
+    LIVEKIT_URL: str = ""
+    LIVEKIT_API_KEY: str = ""
+    LIVEKIT_API_SECRET: str = ""
+
+
+settings = JGSettings()
