@@ -60,7 +60,9 @@ export default function FailureSimulationLabPage() {
 
   useJourneyStream(
     runQuery.data?.journey_id || null,
-    () => {
+    (ev) => {
+      // React Query already polls the run + snapshot every 2.5s; only react to real pushed events.
+      if (ev.type === "poll.tick") return;
       if (runId) refreshRun();
     },
     "judge"
@@ -104,10 +106,10 @@ export default function FailureSimulationLabPage() {
       const res = await jgApi.autoRunAllScenarios();
       setBatchRuns(res.runs);
       if (res.runs.length > 0) {
-        const last = res.runs[0];
-        setRunId(last.run_id);
-        setSelectedScenario(last.scenario_code);
-        setSelectedJourneyId(last.journey_id);
+        const first = res.runs[0];
+        setRunId(first.run_id);
+        setSelectedScenario(first.scenario_code);
+        setSelectedJourneyId(first.journey_id);
       }
       await queryClient.invalidateQueries({ queryKey: ["synthetic-journeys"] });
     } catch (err) {
