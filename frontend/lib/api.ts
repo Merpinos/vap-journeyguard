@@ -5,6 +5,7 @@ import type {
   EscalationItem,
   HospitalSlotItem,
   JourneySummary,
+  LiveCall,
   OverviewData,
   PassportData,
   PatientDbRecord,
@@ -181,6 +182,7 @@ export const jgApi = {
     }
     return await res.text();
   },
+  listLiveCalls: () => apiFetch<{ items: LiveCall[] }>("/voice/calls", {}, "staff"),
   listEscalations: (status = "") =>
     apiFetch<{ items: EscalationItem[] }>(
       `/escalations${status ? `?status=${encodeURIComponent(status)}` : ""}`,
