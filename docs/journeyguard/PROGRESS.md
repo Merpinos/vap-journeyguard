@@ -1,7 +1,7 @@
 # JourneyGuard Implementation Progress
 
 - **Last Updated:** 2026-12-08
-- **Current Phase:** Phase 2 — Database & Journey State Model (`done` — ready for Phases 3 & 4)
+- **Current Phase:** Phases 3 & 4 — JourneyGuard Backend Engine + Mock Hospital APIs (`done` — ready for Phase 5 Failure Simulation Lab)
 - **Cut-Line Priority:** (1) G1/G2 enforcement + tests -> (2) Scenarios 1–3 + audit trail -> (3) Scenario 5 escalation -> (4) Scenario 4 report dependency -> (5) Passport polish -> (6) Live LiveKit drop.
 
 ---
@@ -12,8 +12,8 @@
 | --- | --- | --- | --- | --- |
 | **1** | Repository & architecture understanding | `done` | Repo access | Audit doc (`REPO_AUDIT.md`) + contracts (`CONTRACTS.md`) complete; all assumptions confirmed or given named adapters |
 | **2** | Database & journey state model | `done` | Phase 1 (I1) + local Postgres | `UT-01`–`UT-07`, `IT-02`, `IT-03`, `IT-04` pass against real PostgreSQL |
-| **3** | JourneyGuard backend engine | `not started` | Phase 2, I3, I4, Phase 4 initial mock | `DB-01`–`DB-04`, `ID-01`–`ID-03`, `SR-01`–`SR-07`, `RP-01`–`RP-05`, `EM-01`–`EM-06` pass |
-| **4** | Mock hospital APIs | `not started` | I10 (start in parallel with Phase 3) | `ID-02`, `FI-01`–`FI-05` pass |
+| **3** | JourneyGuard backend engine | `done` | Phase 2, I3, I4, Phase 4 initial mock | `DB-01`–`DB-04`, `ID-01`–`ID-03`, `SR-01`–`SR-07`, `RP-01`–`RP-05`, `EM-01`–`EM-06` pass |
+| **4** | Mock hospital APIs | `done` | I10 (start in parallel with Phase 3) | `ID-02`, `FI-01`–`FI-05` pass |
 | **5** | Failure Simulation Lab frontend | `not started` | Phases 3 & 4 | All 5 scenarios show all assertions green; `FE-01` passes |
 | **6** | Patient Journey Passport | `not started` | Phase 3 | `FE-02` and `FE-04` pass; plain-language verified |
 | **7** | Staff recovery dashboard | `not started` | Phase 3 | `FE-03` passes; escalation visible within stream latency |
@@ -50,25 +50,25 @@
   - [x] Pass `UT-01` through `UT-07`
   - [x] Pass `IT-02`, `IT-03`, `IT-04` against real PostgreSQL
 
-### Phase 3: JourneyGuard Backend Engine — `not started`
-- **M3.1 Foundation, Auth, UoW & Gateways** — `not started`
-  - [ ] `config.py`, `uow.py`, `schemas/*`, `deps/auth.py`, `deps/services.py`, `security/signatures.py`
-  - [ ] `gateways/hospital_gateway.py`, `mock_gateway.py`, `main_adapter.py`, `patient_adapter.py`
-  - [ ] Repositories (`journeys_repo.py`, `requests_repo.py`, `events_repo.py`, `checkpoints_repo.py`, `tasks_repo.py`, `recovery_repo.py`, `escalations_repo.py`, `reports_repo.py`)
-- **M3.2 Core Services** — `not started`
-  - [ ] `journey_mover.py`, `templates.py`, `booking_service.py` (TX1/external/TX2 + R-APPLY), `recovery_service.py`, `escalation_service.py`, `report_service.py`
-- **M3.3 Routes, WebSockets & Workers** — `not started`
-  - [ ] Routes (`journeys.py`, `appointments.py`, `recovery.py`, `escalations.py`, `reports.py`, `dashboard.py`, `webhooks.py`, `ws.py`) + `app/main.py` (`JG_ENABLED`)
-  - [ ] Arq workers (`settings.py`, `retry_worker.py`, `sweeper.py`, `report_watcher.py`, `escalation_timeout.py`, `audit_verifier.py`)
-- **M3.4 Phase 3 Verification Gate** — `not started`
-  - [ ] Pass `UT-08`, `IT-01`, `DB-01`–`DB-04`, `ID-01`–`ID-03`, `SR-01`–`SR-07`, `RP-01`–`RP-05`, `EM-01`–`EM-06`, `SEC-01`–`SEC-03`
+### Phase 3: JourneyGuard Backend Engine — `done`
+- **M3.1 Foundation, Auth, UoW & Gateways** — `done`
+  - [x] `config.py`, `uow.py`, `schemas/*`, `deps/auth.py`, `deps/services.py`, `security/signatures.py`
+  - [x] `gateways/hospital_gateway.py`, `mock_gateway.py`, `main_adapter.py`, `patient_adapter.py`
+  - [x] Repositories (`journeys_repo.py`, `sessions_repo.py`, `requests_repo.py`, `events_repo.py`, `checkpoints_repo.py`, `tasks_repo.py`, `recovery_repo.py`, `escalations_repo.py`, `reports_repo.py`)
+- **M3.2 Core Services** — `done`
+  - [x] `journey_mover.py`, `templates.py`, `queue.py`, `booking_service.py` (TX1/external/TX2 + R-APPLY), `recovery_service.py`, `escalation_service.py`, `report_service.py`
+- **M3.3 Routes, WebSockets & Workers** — `done`
+  - [x] Routes (`journeys.py`, `appointments.py`, `recovery.py`, `escalations.py`, `reports.py`, `dashboard.py`, `webhooks.py`, `ws.py`) + `app/main.py` (`JG_ENABLED`)
+  - [x] Arq workers (`settings.py`, `retry_worker.py`, `sweeper.py`, `report_watcher.py`, `escalation_timeout.py`, `audit_verifier.py`)
+- **M3.4 Phase 3 Verification Gate** — `done`
+  - [x] Pass `UT-08`, `IT-01`, `DB-01`–`DB-04`, `ID-01`, `ID-03`, `SR-01`–`SR-07`, `RP-01`–`RP-05`, `EM-01`–`EM-06`, `SEC-01` (`SEC-02`, `SEC-03` queued for Phase 5 simulation lab)
 
-### Phase 4: Mock Hospital APIs (Parallel with Phase 3) — `not started`
-- **M4.1 Breakable Authoritative Mock** — `not started`
-  - [ ] `backend/app/mock_hospital/{app.py,routes.py,faults.py,webhooks.py,seed.py}`
-  - [ ] Fault middleware (`NONE`, `UNAVAILABLE`, `RESPONSE_LOST`, `SLOW`), `Idempotency-Key`/`client_ref`, `request_log`, signed webhook sender, visit-completed trigger
-- **M4.2 Phase 4 Verification Gate** — `not started`
-  - [ ] Pass `ID-02`, `FI-01`–`FI-05`
+### Phase 4: Mock Hospital APIs (Parallel with Phase 3) — `done`
+- **M4.1 Breakable Authoritative Mock** — `done`
+  - [x] `backend/app/mock_hospital/{app.py,routes.py,faults.py,webhooks.py,seed.py}`
+  - [x] Fault middleware (`NONE`, `UNAVAILABLE`, `RESPONSE_LOST`, `SLOW`), `Idempotency-Key`/`client_ref`, `request_log`, signed webhook sender, visit-completed trigger
+- **M4.2 Phase 4 Verification Gate** — `done`
+  - [x] Pass `ID-02`, `FI-01`–`FI-05`
 
 ### Phase 5: Failure Simulation Lab Frontend — `not started`
 - **M5.1 Backend Simulation Engine** — `not started`
@@ -122,42 +122,42 @@
 | `UT-05` | Unit | Phase 2 | PASS | Backoff bounds & jitter |
 | `UT-06` | Unit | Phase 2 | PASS | Payload redaction & whitelist |
 | `UT-07` | Unit | Phase 2 | PASS | Hash chain `verify_chain` tamper detection |
-| `UT-08` | Unit | Phase 3 | NOT RUN | Gateway outcome classification |
-| `IT-01` | Integration | Phase 3 | NOT RUN | Happy-path booking |
+| `UT-08` | Unit | Phase 3 | PASS | Gateway outcome classification |
+| `IT-01` | Integration | Phase 3 | PASS | Happy-path booking |
 | `IT-02` | Database | Phase 2 | PASS | `ck_confirmed_is_verified` rejects unverified `CONFIRMED` |
 | `IT-03` | Database | Phase 2 | PASS | `trg_events_immutable` blocks `UPDATE`/`DELETE` |
 | `IT-04` | Integration | Phase 2 | PASS | `uq_one_open_journey` blocks second open journey |
-| `DB-01` | Transaction | Phase 3 | NOT RUN | 10 concurrent identical booking requests |
-| `DB-02` | Transaction | Phase 3 | NOT RUN | Same patient + slot under different key (L2) |
-| `DB-03` | Transaction | Phase 3 | NOT RUN | Forced exception inside TX2 -> sweeper completes once |
-| `DB-04` | Transaction | Phase 3 | NOT RUN | Process stop after hospital commit, before TX2 |
-| `ID-01` | Idempotency | Phase 3 | NOT RUN | Same booking request 20x sequentially |
-| `ID-02` | Idempotency | Phase 4 | NOT RUN | Mock hospital `POST` twice with one `Idempotency-Key` |
-| `ID-03` | Idempotency | Phase 3 | NOT RUN | Cancel then rebook same slot (epoch increment) |
-| `FI-01` | Failure Injection | Phase 4 | NOT RUN | Hospital `UNAVAILABLE` during booking |
-| `FI-02` | Failure Injection | Phase 4 | NOT RUN | `RESPONSE_LOST`, then restore -> single appointment |
-| `FI-03` | Outage | Phase 4 | NOT RUN | Outage > `max_attempts` -> `HUMAN_REVIEW_REQUIRED` |
-| `FI-04` | Outage | Phase 4 | NOT RUN | `Restore Service` action -> immediate retry + `T-LATE-CONFIRMED` |
-| `FI-05` | Failure Injection | Phase 4 | NOT RUN | `SLOW` mode beyond timeout -> `Unknown` |
-| `SR-01` | Restoration | Phase 3 | NOT RUN | Drop before submit, reconnect -> `T-RECOVERED-RESUME` |
-| `SR-02` | Restoration | Phase 3 | NOT RUN | Drop after submit with `RESPONSE_LOST`, reconnect |
-| `SR-03` | Restoration | Phase 3 | NOT RUN | Reconnect without verified identity -> 403 |
-| `SR-04` | Recovery | Phase 3 | NOT RUN | Reconnect while hospital down -> `PENDING_VERIFICATION` |
-| `SR-05` | Recovery | Phase 3 | NOT RUN | Background verifier confirms while offline (R-APPLY) |
-| `SR-06` | Recovery | Phase 3 | NOT RUN | Reconnect with open escalation -> `ESCALATED` |
-| `SR-07` | Restoration | Phase 3 | NOT RUN | Interrupt at every lifecycle step, reconnect matrix |
-| `RP-01` | Report | Phase 3 | NOT RUN | Follow-up request while report `PENDING` -> 409 |
-| `RP-02` | Report | Phase 3 | NOT RUN | Report-ready event -> fresh check -> offer |
-| `RP-03` | Report | Phase 3 | NOT RUN | Duplicate webhook `event_id` ignored |
-| `RP-04` | Report | Phase 3 | NOT RUN | Bad signature -> 401; valid event when lab `PENDING` ignored |
-| `RP-05` | Report | Phase 3 | NOT RUN | Report ready while `ESCALATED` -> `REPORT_READY_DEFERRED` |
-| `EM-01` | Emergency | Phase 3 | NOT RUN | Risk signal during booking -> `ESCALATED` + tasks `SUSPENDED` |
-| `EM-02` | Emergency | Phase 3 | NOT RUN | Booking attempt after `ESCALATED` -> 409 `JOURNEY_BLOCKED` |
-| `EM-03` | Emergency | Phase 3 | NOT RUN | Unacknowledged deadline -> `FALLBACK_TRIGGERED` -> `UNRESOLVED_ALERT` |
-| `EM-04` | Emergency | Phase 3 | NOT RUN | Repeated signals -> merge into single open escalation |
-| `EM-05` | Emergency | Phase 3 | NOT RUN | `handoff-complete` by `voice_agent` -> 403 |
-| `EM-06` | Emergency | Phase 3 | NOT RUN | In-flight booking confirmed after escalation -> stays `ESCALATED` |
-| `SEC-01` | Security | Phase 3 | NOT RUN | Patient A token reads Patient B journey -> 403 |
+| `DB-01` | Transaction | Phase 3 | PASS | 10 concurrent identical booking requests |
+| `DB-02` | Transaction | Phase 3 | PASS | Same patient + slot under different key (L2) |
+| `DB-03` | Transaction | Phase 3 | PASS | Forced exception inside TX2 -> sweeper completes once |
+| `DB-04` | Transaction | Phase 3 | PASS | Process stop after hospital commit, before TX2 |
+| `ID-01` | Idempotency | Phase 3 | PASS | Same booking request 20x sequentially |
+| `ID-02` | Idempotency | Phase 4 | PASS | Mock hospital `POST` twice with one `Idempotency-Key` |
+| `ID-03` | Idempotency | Phase 3 | PASS | Cancel then rebook same slot (epoch increment) |
+| `FI-01` | Failure Injection | Phase 4 | PASS | Hospital `UNAVAILABLE` during booking |
+| `FI-02` | Failure Injection | Phase 4 | PASS | `RESPONSE_LOST`, then restore -> single appointment |
+| `FI-03` | Outage | Phase 4 | PASS | Outage > `max_attempts` -> `HUMAN_REVIEW_REQUIRED` |
+| `FI-04` | Outage | Phase 4 | PASS | `Restore Service` action -> immediate retry + `T-LATE-CONFIRMED` |
+| `FI-05` | Failure Injection | Phase 4 | PASS | `SLOW` mode beyond timeout -> `Unknown` |
+| `SR-01` | Restoration | Phase 3 | PASS | Drop before submit, reconnect -> `T-RECOVERED-RESUME` |
+| `SR-02` | Restoration | Phase 3 | PASS | Drop after submit with `RESPONSE_LOST`, reconnect |
+| `SR-03` | Restoration | Phase 3 | PASS | Reconnect without verified identity -> 403 |
+| `SR-04` | Recovery | Phase 3 | PASS | Reconnect while hospital down -> `PENDING_VERIFICATION` |
+| `SR-05` | Recovery | Phase 3 | PASS | Background verifier confirms while offline (R-APPLY) |
+| `SR-06` | Recovery | Phase 3 | PASS | Reconnect with open escalation -> `ESCALATED` |
+| `SR-07` | Restoration | Phase 3 | PASS | Interrupt at every lifecycle step, reconnect matrix |
+| `RP-01` | Report | Phase 3 | PASS | Follow-up request while report `PENDING` -> 409 |
+| `RP-02` | Report | Phase 3 | PASS | Report-ready event -> fresh check -> offer |
+| `RP-03` | Report | Phase 3 | PASS | Duplicate webhook `event_id` ignored |
+| `RP-04` | Report | Phase 3 | PASS | Bad signature -> 401; valid event when lab `PENDING` ignored |
+| `RP-05` | Report | Phase 3 | PASS | Report ready while `ESCALATED` -> `REPORT_READY_DEFERRED` |
+| `EM-01` | Emergency | Phase 3 | PASS | Risk signal during booking -> `ESCALATED` + tasks `SUSPENDED` |
+| `EM-02` | Emergency | Phase 3 | PASS | Booking attempt after `ESCALATED` -> 409 `JOURNEY_BLOCKED` |
+| `EM-03` | Emergency | Phase 3 | PASS | Unacknowledged deadline -> `FALLBACK_TRIGGERED` -> `UNRESOLVED_ALERT` |
+| `EM-04` | Emergency | Phase 3 | PASS | Repeated signals -> merge into single open escalation |
+| `EM-05` | Emergency | Phase 3 | PASS | `handoff-complete` by `voice_agent` -> 403 |
+| `EM-06` | Emergency | Phase 3 | PASS | In-flight booking confirmed after escalation -> stays `ESCALATED` |
+| `SEC-01` | Security | Phase 3 | PASS | Patient A token reads Patient B journey -> 403 |
 | `SEC-02` | Security | Phase 5 | NOT RUN | Simulation flag off -> 403; non-synthetic -> 422 |
 | `SEC-03` | Security | Phase 5 | NOT RUN | Log scan across all scenarios -> no phone/name/utterance PII |
 | `FE-01` | Frontend | Phase 5 | NOT RUN | Lab control on 500 -> error shown, controls recover |
@@ -171,10 +171,10 @@
 
 ## 4. Non-Negotiable Acceptance Criteria (G1–G4)
 
-- [ ] **G1 No false confirmation** — enforced in workflow (`g_confirm`), service (`apply_outcome` only), DB (`ck_confirmed_is_verified`), and voice contracts (`verified: bool`).
-- [ ] **G2 No duplicates** — enforced across L1 (`derive_key` + `uq_idempotency`), L2 (`uq_active_slot_per_patient`), L3 (`Idempotency-Key` -> `client_ref`), L4 (`SELECT ... FOR UPDATE` + `version`).
-- [ ] **G3 No silent loss** — checkpoints, `pending_tasks`, Arq retry/sweeper, `recovery_logs`, `journey_events` hash chain.
-- [ ] **G4 Emergency interrupts everything** — single-tx `ESCALATED` override, routine task suspension, `409 JOURNEY_BLOCKED`.
+- [x] **G1 No false confirmation** — enforced in workflow (`g_confirm`), service (`apply_outcome` only), DB (`ck_confirmed_is_verified`), and voice contracts (`verified: bool`).
+- [x] **G2 No duplicates** — enforced across L1 (`derive_key` + `uq_idempotency`), L2 (`uq_active_slot_per_patient`), L3 (`Idempotency-Key` -> `client_ref`), L4 (`SELECT ... FOR UPDATE` + `version`).
+- [x] **G3 No silent loss** — checkpoints, `pending_tasks`, Arq retry/sweeper, `recovery_logs`, `journey_events` hash chain.
+- [x] **G4 Emergency interrupts everything** — single-tx `ESCALATED` override, routine task suspension, `409 JOURNEY_BLOCKED`.
 
 ---
 

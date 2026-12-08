@@ -45,8 +45,10 @@ ALLOWED: dict[str, set[str]] = {
         "HUMAN_REVIEW_REQUIRED",
     },
     "RECOVERED": {
+        "REGISTERED",
         "APPOINTMENT_CONFIRMED",
         "APPOINTMENT_REQUESTED",
+        "VISIT_COMPLETED",
         "REPORT_PENDING",
         "REPORT_READY",
         "FOLLOW_UP_PENDING",
