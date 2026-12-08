@@ -18,6 +18,7 @@ from app.journeyguard.deps.services import (
     get_queue,
     get_recovery_service,
     get_report_service,
+    get_simulation_service,
     get_uow_factory,
 )
 from app.journeyguard.gateways.mock_gateway import MockHospitalGateway
@@ -27,6 +28,7 @@ from app.journeyguard.services.journey_mover import JourneyMover
 from app.journeyguard.services.queue import EventBusAndQueue
 from app.journeyguard.services.recovery_service import RecoveryService
 from app.journeyguard.services.report_service import ReportService
+from app.journeyguard.services.simulation_service import SimulationService
 from app.journeyguard.uow import UnitOfWorkFactory
 from app.main import create_app
 
@@ -87,6 +89,7 @@ async def harness():
     recovery_svc = RecoveryService(uow_factory, gateway, queue, mover, booking_svc)
     escalation_svc = EscalationService(uow_factory, queue, mover)
     report_svc = ReportService(uow_factory, gateway, queue, mover)
+    simulation_svc = SimulationService(uow_factory, booking_svc, recovery_svc, escalation_svc, report_svc)
 
     app.dependency_overrides[get_uow_factory] = lambda: uow_factory
     app.dependency_overrides[get_queue] = lambda: queue
@@ -96,6 +99,7 @@ async def harness():
     app.dependency_overrides[get_recovery_service] = lambda: recovery_svc
     app.dependency_overrides[get_escalation_service] = lambda: escalation_svc
     app.dependency_overrides[get_report_service] = lambda: report_svc
+    app.dependency_overrides[get_simulation_service] = lambda: simulation_svc
 
     api_client = httpx.AsyncClient(transport=transport, base_url="http://testserver", timeout=5.0)
     # Reset mock hospital state before test
@@ -117,6 +121,7 @@ async def harness():
         await api_client.post("/mock-hospital/v1/admin/reset", json={"patient_id": "PAT-1001"})
         await api_client.aclose()
         await gw_client.aclose()
+        await simulation_svc.dispose()
         await uow_factory.dispose()
 
 
