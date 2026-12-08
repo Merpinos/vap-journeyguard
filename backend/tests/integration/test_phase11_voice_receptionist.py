@@ -1,8 +1,11 @@
 import base64
 
 import pytest
+from starlette.testclient import TestClient
 
 from app.journeyguard.config import settings
+from app.main import create_app
+from app.voice_agent.orchestrator import VoiceReceptionistOrchestrator
 from app.voice_agent.speech import SmallestSpeechClient
 from tests.conftest import cleanup_isolated_patient, seed_isolated_patient_and_slot
 
@@ -165,5 +168,76 @@ async def test_phase11_live_smallest_and_gpt5_nano_audio_roundtrip(harness):
         assert out_wav[:4] == b"RIFF"
         assert "stt_ms" in data["latencies_ms"]
         assert "tts_ms" in data["latencies_ms"]
+    finally:
+        await cleanup_isolated_patient(pat_id, slot_id, report_id)
+
+
+@pytest.mark.asyncio
+async def test_phase12_streaming_orchestrator_events_and_ws_protocol(harness, monkeypatch):
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "")
+    monkeypatch.setattr(settings, "SMALLEST_API_KEY", "")
+
+    pat_id, slot_id, report_id = await seed_isolated_patient_and_slot()
+    staff_token = harness.token(role="staff", patient_id=pat_id)
+    staff_hdrs = {"Authorization": f"Bearer {staff_token}"}
+
+    try:
+        jr = await harness.client.post(
+            "/api/jg/v1/journeys",
+            json={"patient_id": pat_id, "language": "en", "is_synthetic": True},
+            headers=staff_hdrs,
+        )
+        jid = jr.json()["journey_id"]
+
+        # 1. Verify VoiceReceptionistOrchestrator.stream_turn_events emits ordered streaming events
+        orch = VoiceReceptionistOrchestrator()
+        events = [
+            ev
+            async for ev in orch.stream_turn_events(
+                api_client=harness.client,
+                token=harness.token(role="voice_agent", patient_id=pat_id),
+                turn_id="t-stream-1",
+                utterance="Do I need fasting for lipid profile?",
+                patient_id=pat_id,
+                journey_id=jid,
+                session_id=f"ws-{pat_id}",
+                synthesize_audio=False,
+            )
+        ]
+        ev_types = [e["type"] for e in events]
+        assert ev_types[0] == "stt.final"
+        assert "thinking" == events[1].get("state")
+        assert "reply.text" in ev_types
+        assert ev_types[-1] == "turn.complete"
+
+        # 2. Verify /api/jg/v1/voice/ws handshake, greet, text_utterance, interrupt, and hangup
+        ws_app = create_app()
+        with TestClient(ws_app) as sync_client:
+            with sync_client.websocket_connect("/api/jg/v1/voice/ws") as ws:
+                ws.send_json({
+                    "token": staff_token,
+                    "patient_id": pat_id,
+                    "journey_id": jid,
+                    "greet": True,
+                    "synthesize_audio": False,
+                })
+                seen_types: list[str] = []
+                for _ in range(5):
+                    frame = ws.receive_json()
+                    seen_types.append(frame["type"])
+                    if frame.get("type") == "state" and frame.get("state") == "listening":
+                        break
+                assert "ready" in seen_types
+                assert "reply.text" in seen_types
+
+                ws.send_json({"type": "interrupt"})
+                inter = ws.receive_json()
+                assert inter["type"] == "interrupted"
+                assert ws.receive_json()["state"] == "listening"
+
+                ws.send_json({"type": "ping"})
+                assert ws.receive_json()["type"] == "pong"
+
+                ws.send_json({"type": "hangup"})
     finally:
         await cleanup_isolated_patient(pat_id, slot_id, report_id)

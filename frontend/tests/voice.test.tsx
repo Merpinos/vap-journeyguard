@@ -66,6 +66,10 @@ describe("PS 01 Voice Receptionist Console & Accessibility", () => {
       expect(screen.getByText(/Speech Live \(Smallest AI\)/)).toBeInTheDocument();
     });
 
+    expect(screen.getByRole("button", { name: /Start Live Call/i })).toBeInTheDocument();
+    expect(screen.getByText(/Hands-Free Continuous Voice Mode/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText(/Demo Shortcuts & Keyboard Fallback/i));
     fireEvent.click(screen.getByRole("button", { name: /2\. Hinglish Prep/i }));
 
     await waitFor(() => {

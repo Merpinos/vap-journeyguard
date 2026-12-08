@@ -4,6 +4,7 @@ from app.journeyguard.security.redaction import redact_text
 from app.voice_agent.knowledge_base import HospitalKnowledgeBase
 from app.voice_agent.orchestrator import detect_spoken_language
 from app.voice_agent.safety import ClinicalSafetyCircuitBreaker
+from app.voice_agent.speech import split_spoken_sentences
 from app.voice_agent.tools import VoiceTemplateRenderer
 
 # 52 PS 01 Evaluation Scenarios covering every rubric category:
@@ -111,3 +112,17 @@ def test_ps01_pii_redaction_and_g1_boundary():
     msg, tpl = renderer.render("T-CONFIRMED", {"doctor": "Dr. Patel"}, verified=False, strict=False)
     assert tpl == "T-PENDING-VERIFY"
     assert "checking" in msg.lower()
+
+
+def test_split_spoken_sentences_preserves_abbreviations():
+    sample = "Hello Aarav. Your visit with Dr. A. Patel is confirmed! Please arrive 15 minutes early."
+    chunks = split_spoken_sentences(sample)
+    assert chunks == [
+        "Hello Aarav. Your visit with Dr. A. Patel is confirmed!",
+        "Please arrive 15 minutes early.",
+    ] or chunks == [
+        "Hello Aarav.",
+        "Your visit with Dr. A. Patel is confirmed!",
+        "Please arrive 15 minutes early.",
+    ]
+    assert any("Dr. A. Patel" in c for c in chunks)
