@@ -8,10 +8,33 @@ __pycache__/
 .coverage
 htmlcov/
 
-# Environment files
-backend/.env
-frontend/.env.local
+# Environment files & secrets
 .env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!backend/.env.example
+!frontend/.env.example
+
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.jks
+*.token
+secrets/
+.secrets/
+*credentials*.json
+*service-account*.json
+
+# Local databases & dumps
+*.sqlite
+*.sqlite3
+*.db
+*.dump
+*.bak
 
 # Node / Next.js
 frontend/node_modules/
