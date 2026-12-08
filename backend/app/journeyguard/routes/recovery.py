@@ -1,10 +1,14 @@
+import csv
+import io
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
+from fastapi.responses import Response
 
 from app.journeyguard.deps.auth import Actor, require_roles
 from app.journeyguard.deps.services import get_recovery_service, get_uow_factory
 from app.journeyguard.schemas.journeys import AckRecoveryIn, RecoverIn
+from app.journeyguard.security.redaction import redact_text
 from app.journeyguard.services.recovery_service import RecoveryService
 from app.journeyguard.uow import UnitOfWorkFactory
 
@@ -67,3 +71,51 @@ async def list_recovery_logs(
                 for r in rows
             ]
         }
+
+
+@router.get("/recovery-logs/export")
+async def export_recovery_logs_csv(
+    journey_id: UUID | None = None,
+    failure_type: str | None = None,
+    outcome: str | None = None,
+    limit: int = Query(default=200, le=500),
+    actor: Actor = Depends(require_roles("staff", "admin", "judge")),
+    uow_factory: UnitOfWorkFactory = Depends(get_uow_factory),
+) -> Response:
+    async with uow_factory() as uow:
+        rows = await uow.recovery.list_logs(
+            journey_id=journey_id,
+            failure_type=failure_type,
+            outcome=outcome,
+            limit=limit,
+        )
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow([
+        "recovery_id",
+        "journey_id",
+        "failure_type",
+        "detected_at",
+        "detected_by",
+        "recovery_action",
+        "outcome",
+        "resolved_at",
+        "staff_intervention",
+    ])
+    for r in rows:
+        writer.writerow([
+            str(r.recovery_id),
+            str(r.journey_id),
+            redact_text(r.failure_type),
+            r.detected_at.isoformat(),
+            redact_text(r.detected_by),
+            redact_text(r.recovery_action),
+            redact_text(r.outcome),
+            r.resolved_at.isoformat() if r.resolved_at else "",
+            "YES" if r.staff_intervention else "NO",
+        ])
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="recovery-logs.csv"'},
+    )
