@@ -1,4 +1,15 @@
-import type { DbSnapshot, JourneySummary, SimulationRun, SimulationScenario } from "./types";
+import type {
+  AuditEventItem,
+  DbSnapshot,
+  EscalationItem,
+  JourneySummary,
+  OverviewData,
+  PassportData,
+  RecoveryLogItem,
+  SimulationRun,
+  SimulationScenario,
+  TaskItem,
+} from "./types";
 
 export const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE || "http://localhost:8000/api/jg/v1";
@@ -6,15 +17,24 @@ export const API_BASE =
 export const WS_BASE =
   process.env.NEXT_PUBLIC_WS_BASE || "ws://localhost:8000";
 
-let cachedDemoToken: string | null = null;
+const cachedDemoTokens = new Map<string, string>();
 
-export function setDemoToken(token: string | null): void {
-  cachedDemoToken = token;
+export function setDemoToken(token: string | null, role: string = "staff"): void {
+  if (token === null) {
+    cachedDemoTokens.delete(role);
+  } else {
+    cachedDemoTokens.set(role, token);
+  }
+}
+
+export function clearDemoTokens(): void {
+  cachedDemoTokens.clear();
 }
 
 export async function ensureDemoToken(role: string = "staff"): Promise<string> {
-  if (cachedDemoToken) {
-    return cachedDemoToken;
+  const existing = cachedDemoTokens.get(role);
+  if (existing) {
+    return existing;
   }
   const res = await fetch(`${API_BASE}/auth/dev-token`, {
     method: "POST",
@@ -25,7 +45,7 @@ export async function ensureDemoToken(role: string = "staff"): Promise<string> {
     throw new Error(`Unable to obtain dev auth token (${res.status})`);
   }
   const data = (await res.json()) as { token: string };
-  cachedDemoToken = data.token;
+  cachedDemoTokens.set(role, data.token);
   return data.token;
 }
 
@@ -99,4 +119,56 @@ export const jgApi = {
     ),
   getDbSnapshot: (runId: string) =>
     apiFetch<DbSnapshot>(`/simulation/runs/${runId}/db-snapshot`, {}, "judge"),
+  getPassportByCode: (journeyCode: string, role: "patient" | "staff" = "patient") =>
+    apiFetch<PassportData>(`/journeys/by-code/${encodeURIComponent(journeyCode)}/passport`, {}, role),
+  getPassport: (journeyId: string, role: "patient" | "staff" = "patient") =>
+    apiFetch<PassportData>(`/journeys/${journeyId}/passport`, {}, role),
+  getOverview: () =>
+    apiFetch<OverviewData>("/dashboard/overview", {}, "staff"),
+  listRecoveryLogs: (params = "") =>
+    apiFetch<{ items: RecoveryLogItem[] }>(`/recovery-logs${params}`, {}, "staff"),
+  listEscalations: (status = "") =>
+    apiFetch<{ items: EscalationItem[] }>(
+      `/escalations${status ? `?status=${encodeURIComponent(status)}` : ""}`,
+      {},
+      "staff"
+    ),
+  acknowledgeEscalation: (escalationId: string) =>
+    apiFetch<{ escalation_id: string; status: string }>(
+      `/escalations/${escalationId}/acknowledge`,
+      { method: "POST" },
+      "staff"
+    ),
+  handoffComplete: (escalationId: string, method: "DASHBOARD" | "PHONE" = "DASHBOARD") =>
+    apiFetch<{ escalation_id: string; status: string }>(
+      `/escalations/${escalationId}/handoff-complete`,
+      { method: "POST", body: JSON.stringify({ method }) },
+      "staff"
+    ),
+  resolveEscalation: (
+    escalationId: string,
+    resolution: "RESUME" | "CLOSE" | "CANCEL_JOURNEY",
+    note: string
+  ) =>
+    apiFetch<{ escalation_id: string; status: string }>(
+      `/escalations/${escalationId}/resolve`,
+      { method: "POST", body: JSON.stringify({ resolution, note }) },
+      "staff"
+    ),
+  listEvents: (journeyId: string, limit = 50) =>
+    apiFetch<{ items: AuditEventItem[] }>(`/journeys/${journeyId}/events?limit=${limit}`, {}, "staff"),
+  listTasks: (journeyId: string) =>
+    apiFetch<{ items: TaskItem[] }>(`/journeys/${journeyId}/tasks`, {}, "staff"),
+  patchTask: (taskId: string, action: "CANCEL" | "RESOLVE" | "RETRY_NOW", note = "") =>
+    apiFetch<{ task_id: string; status: string; attempts: number }>(
+      `/tasks/${taskId}`,
+      { method: "PATCH", body: JSON.stringify({ action, note }) },
+      "staff"
+    ),
+  takeoverJourney: (journeyId: string, note = "Staff took over journey") =>
+    apiFetch<{ journey_id: string; needs_human: boolean; state: string }>(
+      `/journeys/${journeyId}/takeover`,
+      { method: "POST", body: JSON.stringify({ note }) },
+      "staff"
+    ),
 };
