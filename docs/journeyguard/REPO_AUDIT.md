@@ -3,7 +3,7 @@
 - **Project:** VAP JourneyGuard — AI Hospital Receptionist Reliability Layer (Team VAP)
 - **Audit Date:** 2026-12-08
 - **Phase:** Phase 1 (Step 0 + Repository & Architecture Understanding)
-- **Repository:** `https://github.com/raw-swag/omg` (local workspace `c:\Users\SURAJ\Desktop\red`)
+- **Repository:** `https://github.com/raw-swag/omg` (upstream blueprint) -> `<workspace-root>`
 - **Branch / HEAD:** `main` @ `ee0a38ee669e5aa9dcd3e92d64c33532932be2b1` (`Update README.md`)
 
 ---
@@ -84,7 +84,7 @@ All 9 items in Section 21.4 are adopted as canonical:
 | --- | --- | --- | --- |
 | **Python** | 3.11+ (FastAPI, SQLAlchemy 2, Alembic, pytest) | `Python 3.13.11` | Available |
 | **Node.js / npm** | Next.js + TypeScript + Vitest + Playwright | `Node v24.19.0`, `npm 11.17.0` | Available |
-| **Git** | Version control | `git 2.53.0.windows.3` (`user.name=Merpinos`) | Available |
+| **Git** | Version control | `git 2.53.0.windows.3` | Available |
 | **Docker / Docker Compose** | PostgreSQL 16 + Redis 7 via `infra/docker-compose.jg.yml` | `docker` binary **not found** on PATH or standard install paths (`C:\Program Files\Docker`) | **Prerequisite before Phase 2 DB gate** (must install/enable Docker Desktop or local PostgreSQL 14+ & Redis 7) |
 | **PostgreSQL (`psql`)** | PostgreSQL 14+ (port 5432) | `psql` not found; port `127.0.0.1:5432` not listening | **Prerequisite before Phase 2 DB gate** |
 | **Redis** | Redis 7 (port 6379) | `redis-server` not found; port `127.0.0.1:6379` not listening | **Prerequisite before Phase 3 worker/pubsub gate** |
