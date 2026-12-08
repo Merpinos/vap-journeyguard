@@ -146,10 +146,12 @@ describe("PS 01 Voice Receptionist Console & Accessibility", () => {
     expect(screen.getByTestId("waveform-bar-0")).toBeInTheDocument();
     expect(screen.getByTestId("waveform-bar-4")).toBeInTheDocument();
     expect(await screen.findByText(/Dr\. Priya Sharma/)).toBeInTheDocument();
-    expect(screen.getByText(/Aarav Sharma \(PAT-1001\)/)).toBeInTheDocument();
+    // A call starts from an unidentified caller: nothing is pre-loaded or pre-verified.
+    expect(screen.getByLabelText(/Caller \(staff may pre-select/)).toHaveValue("__NEW__");
+    expect(fetchMock.mock.calls.some(([u]) => String(u).includes("/record"))).toBe(false);
 
     fireEvent.click(screen.getByText(/Demo Shortcuts & Keyboard Fallback/i));
-    fireEvent.click(screen.getByRole("button", { name: /2\. Hinglish Prep/i }));
+    fireEvent.click(screen.getByRole("button", { name: /3\. Pre-visit preparation/i }));
 
     await waitFor(() => {
       expect(screen.getByText(/fast 10 to 12 hours overnight/i)).toBeInTheDocument();
