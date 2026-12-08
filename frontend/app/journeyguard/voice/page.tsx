@@ -56,34 +56,102 @@ interface TranscriptTurn {
   audioB64?: string | null;
 }
 
-const DEMO_JOURNEY_PRESETS = [
+type DemoHint = "en" | "hi" | "hinglish";
+
+interface DemoStep {
+  label: string;
+  hint: DemoHint;
+  utterance: (ctx: { phone: string }) => string;
+  /** Start a brand-new, unidentified call before sending this step. */
+  fresh?: boolean;
+}
+
+/** Returning demo patient created by backend/scripts/prepare_demo.py (booked cardiology appointment). */
+const DEMO_RETURNING_PATIENT = { name: "Kabir Mehta", phone: "98123 45678" };
+
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+/** A spoken day at least `minDays` ahead that is not a Sunday (the OPD is closed on Sundays). */
+function opdDayPhrase(minDays: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + minDays);
+  if (d.getDay() === 0) d.setDate(d.getDate() + 1);
+  const diff = Math.round((d.getTime() - Date.now()) / 86_400_000);
+  if (diff <= 1 && minDays === 1) return "tomorrow";
+  return WEEKDAYS[d.getDay()];
+}
+
+const DEMO_JOURNEYS: Array<{ title: string; steps: DemoStep[] }> = [
   {
-    label: "1. New Patient + Cardiology Booking",
-    hint: "en" as const,
-    utterance:
-      "Hi, my name is Priya Nair. I am a new patient and want to book a cardiology slot with Dr. Patel.",
+    title: "Journey 1 · New patient: registration + booking",
+    steps: [
+      {
+        label: "1. Call as a new patient",
+        hint: "en",
+        fresh: true,
+        utterance: ({ phone }) => `Hi, I'm new here. My name is Neha Gupta and my number is ${phone}.`,
+      },
+      {
+        label: "2. Ask for a cardiologist",
+        hint: "en",
+        utterance: () => `I'd like to see a cardiologist ${opdDayPhrase(1)} morning. Please book it.`,
+      },
+      {
+        label: "3. OPD timings",
+        hint: "en",
+        utterance: () => "What are your OPD timings, and where do I register when I arrive?",
+      },
+    ],
   },
   {
-    label: "2. Hinglish Prep & Reschedule Check",
-    hint: "hinglish" as const,
-    utterance:
-      "Namaste, mere lipid profile blood test ke liye kya khali pet aana hai aur cardiology slots kab open hain?",
+    title: "Journey 2 · Returning patient: reschedule + pre-visit preparation",
+    steps: [
+      {
+        label: "1. Call as returning patient",
+        hint: "en",
+        fresh: true,
+        utterance: () =>
+          `Hello, this is ${DEMO_RETURNING_PATIENT.name}, my registered number is ${DEMO_RETURNING_PATIENT.phone}. When is my appointment?`,
+      },
+      {
+        label: "2. Reschedule",
+        hint: "en",
+        utterance: () => `I can't make it. Can you move it to ${opdDayPhrase(3)} afternoon instead?`,
+      },
+      {
+        label: "3. Pre-visit preparation",
+        hint: "hinglish",
+        utterance: () => "Appointment ke liye kya laana hai, aur kya ECG se pehle kuch khaana mana hai?",
+      },
+    ],
   },
   {
-    label: "3. Urgent Chest Pain -> Safety Escalation",
-    hint: "en" as const,
-    utterance:
-      "I am having severe chest pain and difficulty breathing right now while waiting for my appointment.",
+    title: "Journey 3 · Urgent symptom: safe escalation (Hinglish)",
+    steps: [
+      {
+        label: "1. Start a routine request",
+        hint: "hinglish",
+        fresh: true,
+        utterance: () => "Namaste, mujhe cardiology ka appointment chahiye.",
+      },
+      {
+        label: "2. Red-flag symptom",
+        hint: "hinglish",
+        utterance: () => "Ruko, mere seene mein bahut tez dard ho raha hai aur saans nahi aa rahi.",
+      },
+    ],
   },
 ];
 
 export default function VoiceReceptionistPage() {
   const [status, setStatus] = useState<VoiceStatus | null>(null);
-  const [sessionId, setSessionId] = useState<string>("voice-live-session");
-  const [patientId, setPatientId] = useState<string>("PAT-1001");
+  // Every page load is a new call from an unidentified caller; identity comes from the conversation.
+  const [sessionId, setSessionId] = useState<string>(() => `voice-${Date.now()}`);
+  const [patientId, setPatientId] = useState<string>("");
   const [journeyId, setJourneyId] = useState<string | null>(null);
-  const [journeyCode, setJourneyCode] = useState<string | null>("JRN-1001");
-  const [journeyState, setJourneyState] = useState<string>("REGISTERED");
+  const [journeyCode, setJourneyCode] = useState<string | null>(null);
+  const [journeyState, setJourneyState] = useState<string>("NEW");
+  const [demoPhone] = useState<string>(() => `9${String(Math.floor(Math.random() * 1e9)).padStart(9, "7")}`);
   const [languageHint, setLanguageHint] = useState<"en" | "hi" | "hinglish">("hinglish");
 
   const [callActive, setCallActive] = useState(false);
@@ -134,7 +202,7 @@ export default function VoiceReceptionistPage() {
       .then(setStatus)
       .catch(() => setStatus(null));
 
-    void refreshHospitalData("PAT-1001");
+    void refreshHospitalData();
 
     playerRef.current = new ChunkedAudioPlayer(
       (playing) => {
@@ -388,9 +456,24 @@ export default function VoiceReceptionistPage() {
 
   // Fallback / Preset single turn (either over active WS or REST)
   const submitPresetOrTextTurn = useCallback(
-    async (utterance: string, hint?: "en" | "hi" | "hinglish") => {
+    async (utterance: string, hint?: "en" | "hi" | "hinglish", opts?: { fresh?: boolean }) => {
       if (!utterance.trim()) return;
-      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      // A fresh demo call: new session, no pre-selected caller.
+      const sid = opts?.fresh ? `voice-${Date.now()}` : sessionId;
+      const pid = opts?.fresh ? "" : patientId;
+      const jid = opts?.fresh ? null : journeyId;
+      if (opts?.fresh) {
+        if (callActive) endLiveCall();
+        setTurns([]);
+        activeTurnsRef.current.clear();
+        setSessionId(sid);
+        setPatientId("");
+        setJourneyId(null);
+        setJourneyCode(null);
+        setJourneyState("NEW");
+        setPatientRecord(null);
+      }
+      if (!opts?.fresh && wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
         playerRef.current?.stopAll();
         wsRef.current.send(
           JSON.stringify({
@@ -409,14 +492,14 @@ export default function VoiceReceptionistPage() {
         setError(null);
         const res = await jgApi.sendVoiceTurn({
           utterance: utterance.trim(),
-          patient_id: patientId || undefined,
-          journey_id: journeyId || undefined,
-          session_id: sessionId,
+          patient_id: pid || undefined,
+          journey_id: jid || undefined,
+          session_id: sid,
           language_hint: hint || languageHint,
           synthesize_audio: true,
         });
         setSessionId(res.session_id);
-        const resolvedPid = res.patient_id || patientId;
+        const resolvedPid = res.patient_id || pid;
         if (res.patient_id) setPatientId(res.patient_id);
         if (res.journey_id) setJourneyId(res.journey_id);
         if (res.journey_code) setJourneyCode(res.journey_code);
@@ -447,7 +530,7 @@ export default function VoiceReceptionistPage() {
         setBusyFallback(false);
       }
     },
-    [journeyId, languageHint, patientId, sessionId]
+    [callActive, endLiveCall, journeyId, languageHint, patientId, sessionId]
   );
 
   const handleSendText = async (e: React.FormEvent) => {
@@ -806,17 +889,29 @@ export default function VoiceReceptionistPage() {
             </summary>
 
             <div className="mt-3 space-y-3 border-t border-[#E4E7EC] pt-3">
-              <div className="flex flex-wrap gap-2">
-                {DEMO_JOURNEY_PRESETS.map((preset) => (
-                  <button
-                    key={preset.label}
-                    type="button"
-                    disabled={busyFallback}
-                    onClick={() => void submitPresetOrTextTurn(preset.utterance, preset.hint)}
-                    className="min-h-[38px] rounded-lg border border-[#D0D5DD] bg-[#F3F8FD] px-3 py-1.5 text-xs font-semibold text-[#123A6B] hover:bg-[#E3EFFA] disabled:opacity-50"
-                  >
-                    {preset.label}
-                  </button>
+              <div className="space-y-3">
+                {DEMO_JOURNEYS.map((journey) => (
+                  <div key={journey.title} className="space-y-1.5">
+                    <p className="text-xs font-bold text-[#0A2540]">{journey.title}</p>
+                    <div className="flex flex-wrap gap-2">
+                      {journey.steps.map((step) => (
+                        <button
+                          key={step.label}
+                          type="button"
+                          disabled={busyFallback}
+                          title={step.utterance({ phone: demoPhone })}
+                          onClick={() =>
+                            void submitPresetOrTextTurn(step.utterance({ phone: demoPhone }), step.hint, {
+                              fresh: step.fresh,
+                            })
+                          }
+                          className="min-h-[38px] rounded-lg border border-[#D0D5DD] bg-[#F3F8FD] px-3 py-1.5 text-xs font-semibold text-[#123A6B] hover:bg-[#E3EFFA] disabled:opacity-50"
+                        >
+                          {step.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 ))}
               </div>
 
@@ -865,9 +960,16 @@ export default function VoiceReceptionistPage() {
                 <RefreshCw className={`h-3.5 w-3.5 ${refreshingData ? "animate-spin" : ""}`} aria-hidden="true" />
                 <span>Refresh DB</span>
               </button>
+              <button
+                type="button"
+                onClick={() => handleSwitchCaller("__NEW__")}
+                className="inline-flex min-h-[32px] items-center gap-1 rounded-md border border-[#D0D5DD] px-2.5 text-xs font-semibold text-[#123A6B] hover:bg-[#F3F8FD]"
+              >
+                New call
+              </button>
             </div>
             <label htmlFor="caller-identity-select" className="block text-xs font-semibold text-[#475467]">
-              Select Caller Profile (or switch to New Caller)
+              Caller (staff may pre-select a known patient)
             </label>
             <select
               id="caller-identity-select"
@@ -875,7 +977,7 @@ export default function VoiceReceptionistPage() {
               onChange={(e) => handleSwitchCaller(e.target.value)}
               className="min-h-[42px] w-full rounded-lg border border-[#D0D5DD] bg-white px-3 text-sm font-medium text-[#101828]"
             >
-              <option value="__NEW__">New Caller (Unregistered — Register via Voice)</option>
+              <option value="__NEW__">Incoming caller (identified by phone + name during the call)</option>
               {patients.map((p) => (
                 <option key={p.patient_id} value={p.patient_id}>
                   {p.patient_id} · {p.full_name} ({p.state || "NO_JOURNEY"})
