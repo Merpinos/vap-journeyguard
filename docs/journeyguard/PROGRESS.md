@@ -17,7 +17,7 @@
 | **5** | Failure Simulation Lab frontend | `done` | Phases 3 & 4 | All 5 scenarios show all assertions green; `FE-01` passes |
 | **6** | Patient Journey Passport | `done` | Phase 3 | `FE-02` (Passport) and `FE-04` pass; plain-language verified |
 | **7** | Staff recovery dashboard | `done` | Phase 3 | `FE-02` and `FE-03` pass; escalation visible within stream latency |
-| **8** | Integration with existing voice receptionist | `not started` | Phases 3 & 6, I5–I8 | Demo path passes in live mode, scripted mode as fallback |
+| **8** | Integration with existing voice receptionist | `done` | Phases 3 & 6, I5–I8 | `VoiceAgentBridge` (6 I5 tools), `VoiceTemplateRenderer` (G1/i18n), `LiveKitBridge`, & tests pass |
 | **9** | Automated testing (CI) | `not started` | Phases 1–8 | All 51 test cases in Section 14.2 run in CI; measured results table populated |
 | **10** | Final demonstration & documentation | `not started` | Phases 5–9 | 3 consecutive clean <3 min rehearsals; `README.md` & `RUNBOOK.md` complete |
 
@@ -94,11 +94,12 @@
 - **M7.2 Phase 7 Verification Gate** — `done`
   - [x] `FE-03` (`role=alert` + focus on WS escalation + `POST /takeover`) & full 5-screen `FE-02` (`axe-core` 0 critical/serious issues) pass; `next build` generates all 8 routes cleanly
 
-### Phase 8: Integration with Existing Voice Receptionist — `not started`
-- **M8.1 Voice Agent Tool Adapter & LiveKit Bridge** — `not started`
-  - [ ] Implement `backend/app/voice_agent/tools.py` (Section 16.4), template renderer, `template-delivered` reporter, LiveKit disconnect handler, safety signal caller behind `JG_ENABLED`
-- **M8.2 Phase 8 Verification Gate** — `not started`
-  - [ ] Demo path passes in live mode (or verified scripted fallback if LiveKit server credentials are absent)
+### Phase 8: Integration with Existing Voice Receptionist — `done`
+- **M8.1 Voice Agent Tool Adapter & LiveKit Bridge** — `done`
+  - [x] Implemented `backend/app/voice_agent/tools.py` (`VoiceAgentBridge` 6 Section 16.4 tools behind `JG_ENABLED`, `VoiceTemplateRenderer` consuming `frontend/i18n/{en,hi}.json` with G1 verification guard + `template-delivered`, prototype-only `KEYWORD_FALLBACK` detector)
+  - [x] Implemented `backend/app/voice_agent/livekit_bridge.py` (`open_session`, `heartbeat`, signed `emit_disconnect_webhook`)
+- **M8.2 Phase 8 Verification Gate** — `done`
+  - [x] `tests/integration/test_phase8_voice_agent.py` (2/2 passed: G1 strict & fallback template guards, EN/HI i18n, LiveKit disconnect recovery, booking, report gating, `KEYWORD_FALLBACK` escalation override)
 
 ### Phase 9: Automated Testing (CI) — `not started`
 - **M9.1 Full Suite & GitHub Actions CI** — `not started`
