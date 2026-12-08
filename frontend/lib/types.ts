@@ -136,3 +136,127 @@ export interface DbSnapshot {
     created_at: string;
   }>;
 }
+
+export interface PassportStep {
+  id: "registered" | "appointment" | "visit" | "report" | "followup";
+  label: string;
+  status: "done" | "active" | "waiting" | "attention";
+}
+
+export interface PassportTechnicalDetails {
+  state: string;
+  last_verified_state: string;
+  needs_human: boolean;
+  events: Array<{
+    seq: number;
+    event_type: string;
+    from: string | null;
+    to: string | null;
+    ts: string;
+  }>;
+}
+
+export interface PassportData {
+  journey_id: string;
+  journey_code: string;
+  language: string;
+  patient_first_name: string;
+  status_label: string;
+  status_tone: "success" | "info" | "warning" | "danger" | "muted";
+  truth_level: "VERIFIED" | "RECORDED" | "CLAIMED";
+  what_happens_next: string;
+  steps: PassportStep[];
+  completed: string[];
+  pending: string[];
+  appointment: {
+    doctor: string;
+    department: string;
+    when: string;
+    reference: string;
+  } | null;
+  report: {
+    test: string;
+    status: string;
+  } | null;
+  next_followup: {
+    title: string;
+    status: string;
+    note: string;
+  } | null;
+  recovery_notes: string[];
+  technical_details?: PassportTechnicalDetails;
+}
+
+export interface OverviewData {
+  kpis: {
+    active_journeys: number;
+    recovered_today: number;
+    pending_actions: number;
+    failed_operations_open: number;
+    escalation_alerts_open: number;
+  };
+  needs_attention: Array<{
+    journey_id: string;
+    journey_code: string;
+    patient_id: string;
+    state: string;
+    needs_human: boolean;
+    updated_at: string;
+  }>;
+  recent_activity: Array<{
+    event_id: number;
+    journey_id: string;
+    event_type: string;
+    source: string;
+    created_at: string;
+  }>;
+}
+
+export interface RecoveryLogItem {
+  recovery_id: string;
+  journey_id: string;
+  failure_type: string;
+  recovery_action: string;
+  outcome: string;
+  attempt_count: number;
+  created_at: string;
+  resolved_at: string | null;
+  notes?: string | null;
+}
+
+export interface EscalationItem {
+  escalation_id: string;
+  journey_id: string;
+  risk_source: string;
+  urgency: string;
+  status: string;
+  concern_summary: string | null;
+  unfinished_request: string | null;
+  triggered_at: string;
+  ack_deadline_at: string;
+  acknowledged_by: string | null;
+}
+
+export interface TaskItem {
+  task_id: string;
+  journey_id: string;
+  task_type: string;
+  status: string;
+  depends_on_type: string;
+  depends_on_ref: string | null;
+  attempts: number;
+  last_error: string | null;
+  created_at?: string;
+}
+
+export interface AuditEventItem {
+  event_id: number;
+  seq: number;
+  event_type: string;
+  from_state: string | null;
+  to_state: string | null;
+  actor_type: string;
+  source: string;
+  payload: Record<string, unknown>;
+  created_at: string;
+}

@@ -1,0 +1,87 @@
+{
+  "brand": "JourneyGuard",
+  "greeting": "Hello, {name}",
+  "what_happens_next": "What happens next:",
+  "staff_toggle": "Staff technical details",
+  "language_label": "Language",
+  "journey_progress_aria": "Your care journey progress",
+  "step_labels": {
+    "registered": "Registered",
+    "appointment": "Appointment",
+    "visit": "Visit",
+    "report": "Report",
+    "followup": "Follow-up"
+  },
+  "step_status": {
+    "done": "Done",
+    "active": "In progress",
+    "waiting": "Waiting",
+    "attention": "Needs attention"
+  },
+  "cards": {
+    "appointment_title": "Appointment",
+    "appointment_empty": "No verified appointment yet",
+    "appointment_empty_note": "Your booking request is tracked here as soon as the hospital confirms it.",
+    "report_title": "Lab Report",
+    "report_ready": "Ready",
+    "report_waiting": "Checking",
+    "report_empty": "No lab report linked yet",
+    "report_waiting_note": "We will tell you when it is ready.",
+    "followup_title": "Next Follow-up",
+    "followup_planned": "Planned",
+    "followup_ready": "Ready to book",
+    "followup_empty": "Follow-up after visit",
+    "followup_note": "We will confirm once hospital schedules",
+    "reference_prefix": "Ref"
+  },
+  "truth_labels": {
+    "VERIFIED": "Verified by hospital",
+    "RECORDED": "Checking with hospital",
+    "CLAIMED": "Request received"
+  },
+  "recovery_notes_title": "Recovery notes",
+  "recovery_notes_empty": "Everything is running smoothly. No interruptions recorded.",
+  "completed_title": "Completed so far",
+  "pending_title": "Waiting on",
+  "technical_panel": {
+    "title": "Technical Audit Details",
+    "current_state": "Current State",
+    "last_verified": "Last Verified State",
+    "needs_human": "Needs Human Staff",
+    "recent_events": "Recent Events"
+  },
+  "status_labels": {
+    "NEW": "Getting started",
+    "REGISTERED": "You are registered",
+    "APPOINTMENT_REQUESTED": "We have your appointment request",
+    "APPOINTMENT_PROCESSING": "We are booking your appointment",
+    "PENDING_VERIFICATION": "We are checking with the hospital. We will confirm once they have",
+    "SERVICE_UNAVAILABLE": "Your request is saved. We will keep trying and tell you",
+    "INTERRUPTED": "Your call was cut off. Your progress is saved",
+    "RECOVERY_IN_PROGRESS": "Checking your progress",
+    "RECOVERED": "You are back on track",
+    "APPOINTMENT_CONFIRMED": "Appointment confirmed",
+    "VISIT_COMPLETED": "Visit completed",
+    "REPORT_PENDING": "Waiting for your report",
+    "REPORT_READY": "Your report is ready. You can book a follow-up",
+    "FOLLOW_UP_PENDING": "Your report is ready. You can book a follow-up",
+    "FOLLOW_UP_SCHEDULED": "Follow-up confirmed",
+    "ESCALATED": "A staff member is helping you now",
+    "HUMAN_REVIEW_REQUIRED": "Our staff will contact you",
+    "CANCELLED": "Journey cancelled"
+  },
+  "templates": {
+    "T-CONFIRMED": "Your appointment with {doctor} on {date} at {time} is confirmed. Your reference is {ref}.",
+    "T-RECOVERED-CONFIRMED": "Welcome back, {name}. Your call was cut off. I checked with the hospital and your appointment with {doctor} on {date} at {time} is confirmed.",
+    "T-RECOVERED-RESUME": "Welcome back. Your call was cut off before the booking was finished. Nothing has been booked yet. Shall I continue with {doctor} on {date} at {time}?",
+    "T-ALREADY-BOOKED": "You already have this appointment: {doctor} on {date} at {time}. I have not booked it again.",
+    "T-SERVICE-DOWN": "I could not reach the hospital booking system just now. Your request is saved, but it is not booked yet. I will keep trying and tell you as soon as it is confirmed.",
+    "T-PENDING-VERIFY": "I am still checking whether your booking went through. I will only confirm it once the hospital has.",
+    "T-LATE-CONFIRMED": "Good news: your appointment with {doctor} on {date} at {time} is now confirmed.",
+    "T-REPORT-PENDING": "Your {test} report is not ready yet. I have saved your follow-up request and will contact you when it is ready.",
+    "T-REPORT-READY": "Your {test} report is ready. Would you like to book a follow-up with {doctor}?",
+    "T-ESCALATION": "What you describe may need urgent attention. I am connecting you with a member of our medical staff now. I cannot assess symptoms. If you feel unsafe or it gets worse, call the emergency number 112 right away.",
+    "T-HUMAN-REVIEW": "I have passed your request to our staff and they will contact you. I have not completed it myself.",
+    "T-ACCESS-DENIED": "I cannot share details until I confirm who is calling. Let us verify your identity first."
+  }
+}

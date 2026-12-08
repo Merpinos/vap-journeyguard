@@ -177,23 +177,126 @@ async def get_passport(
         elif j.state in ("REPORT_PENDING", "REPORT_READY", "FOLLOW_UP_PENDING"):
             pending.append("Follow-up appointment")
 
+        if j.state in ("ESCALATED", "HUMAN_REVIEW_REQUIRED"):
+            status_tone = "danger"
+            truth_level = "RECORDED"
+            what_happens_next = (
+                "A member of our medical staff is reviewing your case and will contact you directly. "
+                "If this is an emergency, please call 112 right away."
+            )
+        elif j.state in ("PENDING_VERIFICATION", "SERVICE_UNAVAILABLE", "INTERRUPTED", "RECOVERY_IN_PROGRESS"):
+            status_tone = "warning"
+            truth_level = "RECORDED"
+            what_happens_next = (
+                "We have saved your request and are checking with the hospital system. "
+                "We will confirm as soon as the hospital responds."
+            )
+        elif j.state == "FOLLOW_UP_PENDING" or (reports and reports[0].last_known_status == "READY"):
+            status_tone = "success"
+            truth_level = "VERIFIED"
+            what_happens_next = (
+                f"Your {reports[0].test_name or 'lab'} report is ready. "
+                "You can ask our receptionist to book your follow-up appointment."
+            )
+        elif j.state == "REPORT_PENDING" or (reports and reports[0].last_known_status != "READY"):
+            status_tone = "info"
+            truth_level = "RECORDED"
+            what_happens_next = (
+                f"We are waiting for your {reports[0].test_name or 'lab'} report from the hospital lab. "
+                "We will notify you and schedule your follow-up once it is ready."
+            )
+        elif appt_card is not None and j.state in ("APPOINTMENT_CONFIRMED", "FOLLOW_UP_SCHEDULED", "VISIT_COMPLETED"):
+            status_tone = "success"
+            truth_level = "VERIFIED"
+            what_happens_next = (
+                f"Your visit with {appt_card['doctor']} ({appt_card['department']}) is confirmed. "
+                "Please arrive 15 minutes before your appointment time."
+            )
+        elif j.state == "CANCELLED":
+            status_tone = "muted"
+            truth_level = "RECORDED"
+            what_happens_next = "This care journey has been cancelled. Contact the front desk if you need a new booking."
+        else:
+            status_tone = "info"
+            truth_level = "CLAIMED"
+            what_happens_next = "We have saved your details and are ready to help you schedule your visit."
+
+        steps = [
+            {
+                "id": "registered",
+                "label": "Registered",
+                "status": "done" if j.state != "NEW" else "active",
+            },
+            {
+                "id": "appointment",
+                "label": "Appointment",
+                "status": (
+                    "done"
+                    if req is not None or j.state in ("APPOINTMENT_CONFIRMED", "VISIT_COMPLETED", "REPORT_PENDING", "REPORT_READY", "FOLLOW_UP_PENDING", "FOLLOW_UP_SCHEDULED")
+                    else ("attention" if j.state in ("PENDING_VERIFICATION", "SERVICE_UNAVAILABLE", "INTERRUPTED", "RECOVERY_IN_PROGRESS", "ESCALATED", "HUMAN_REVIEW_REQUIRED") else "active")
+                ),
+            },
+            {
+                "id": "visit",
+                "label": "Visit",
+                "status": (
+                    "done"
+                    if j.state in ("VISIT_COMPLETED", "REPORT_PENDING", "REPORT_READY", "FOLLOW_UP_PENDING", "FOLLOW_UP_SCHEDULED")
+                    else ("active" if req is not None else "waiting")
+                ),
+            },
+            {
+                "id": "report",
+                "label": "Report",
+                "status": (
+                    "done"
+                    if reports and reports[0].last_known_status == "READY"
+                    else ("active" if reports or j.state == "REPORT_PENDING" else "waiting")
+                ),
+            },
+            {
+                "id": "followup",
+                "label": "Follow-up",
+                "status": (
+                    "done"
+                    if j.state == "FOLLOW_UP_SCHEDULED"
+                    else ("active" if j.state in ("REPORT_READY", "FOLLOW_UP_PENDING") else "waiting")
+                ),
+            },
+        ]
+
+        next_followup = None
+        if j.state in ("REPORT_PENDING", "REPORT_READY", "FOLLOW_UP_PENDING", "FOLLOW_UP_SCHEDULED"):
+            next_followup = {
+                "title": "Follow-up Review",
+                "status": "Scheduled" if j.state == "FOLLOW_UP_SCHEDULED" else ("Ready to book" if j.state in ("REPORT_READY", "FOLLOW_UP_PENDING") else "Waiting for lab report"),
+                "note": "Confirmed with hospital" if j.state == "FOLLOW_UP_SCHEDULED" else "We will confirm once hospital schedules",
+            }
+
         recovery_notes = []
         for rl in rlogs:
             if rl.outcome == "RECOVERED" and rl.failure_type == "CALL_DROP":
                 recovery_notes.append("Your call was cut off. We checked with the hospital and your progress is safe.")
             elif rl.outcome == "RECOVERED" and rl.failure_type == "API_UNAVAILABLE":
                 recovery_notes.append("The hospital system was temporarily busy, and your booking is now confirmed.")
+            elif rl.outcome == "PENDING_VERIFICATION":
+                recovery_notes.append("We are verifying your latest request directly with the hospital before confirming.")
 
         data: dict[str, Any] = {
             "journey_id": str(j.journey_id),
             "journey_code": j.journey_code,
+            "language": j.language,
             "patient_first_name": (pat.full_name.split()[0] if pat and pat.full_name else "Patient"),
             "status_label": PATIENT_STATE_LABELS.get(j.state, "In progress"),
+            "status_tone": status_tone,
+            "truth_level": truth_level,
+            "what_happens_next": what_happens_next,
+            "steps": steps,
             "completed": completed,
             "pending": pending,
             "appointment": appt_card,
             "report": report_card,
-            "next_followup": None,
+            "next_followup": next_followup,
             "recovery_notes": recovery_notes,
         }
         if actor.role in ("staff", "admin"):

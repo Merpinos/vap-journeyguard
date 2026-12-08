@@ -15,7 +15,7 @@
 | **3** | JourneyGuard backend engine | `done` | Phase 2, I3, I4, Phase 4 initial mock | `DB-01`–`DB-04`, `ID-01`–`ID-03`, `SR-01`–`SR-07`, `RP-01`–`RP-05`, `EM-01`–`EM-06` pass |
 | **4** | Mock hospital APIs | `done` | I10 (start in parallel with Phase 3) | `ID-02`, `FI-01`–`FI-05` pass |
 | **5** | Failure Simulation Lab frontend | `done` | Phases 3 & 4 | All 5 scenarios show all assertions green; `FE-01` passes |
-| **6** | Patient Journey Passport | `not started` | Phase 3 | `FE-02` and `FE-04` pass; plain-language verified |
+| **6** | Patient Journey Passport | `done` | Phase 3 | `FE-02` (Passport) and `FE-04` pass; plain-language verified |
 | **7** | Staff recovery dashboard | `not started` | Phase 3 | `FE-03` passes; escalation visible within stream latency |
 | **8** | Integration with existing voice receptionist | `not started` | Phases 3 & 6, I5–I8 | Demo path passes in live mode, scripted mode as fallback |
 | **9** | Automated testing (CI) | `not started` | Phases 1–8 | All 51 test cases in Section 14.2 run in CI; measured results table populated |
@@ -79,12 +79,12 @@
 - **M5.3 Phase 5 Verification Gate** — `done`
   - [x] All 5 scenarios pass all Section 9.5 assertions green from the Lab; `SEC-02`, `SEC-03`, `FE-01` pass
 
-### Phase 6: Patient Journey Passport — `not started`
-- **M6.1 Passport Route & i18n** — `not started`
-  - [ ] `i18n/en.json`, `i18n/hi.json`
-  - [ ] `app/journey/[code]/page.tsx` + `components/passport/*` (stepper, cards, recovery notes, plain-language map, staff technical drawer variant)
-- **M6.2 Phase 6 Verification Gate** — `not started`
-  - [ ] Pass `FE-02` and `FE-04`
+### Phase 6: Patient Journey Passport — `done`
+- **M6.1 Passport Route & i18n** — `done`
+  - [x] `frontend/i18n/en.json`, `frontend/i18n/hi.json`, `frontend/lib/i18n.ts`
+  - [x] `frontend/app/journey/[code]/page.tsx` + `frontend/components/passport/*` (`StateStepper`, `PassportView`, `TechnicalDetailsPanel`) + enhanced backend `/passport` response
+- **M6.2 Phase 6 Verification Gate** — `done`
+  - [x] `FE-04` passes (`vitest run`: zero raw enums, zero internal UUIDs, zero word `engine`, EN/HI switching, staff toggle) & Passport `FE-02` (`axe-core` 0 critical/serious issues); `next build` & backend `pytest` green
 
 ### Phase 7: Staff Recovery Dashboard — `not started`
 - **M7.1 Overview, Recovery Logs & Staff Queue** — `not started`
@@ -161,9 +161,9 @@
 | `SEC-02` | Security | Phase 5 | PASS | Simulation flag off -> 403; non-synthetic -> 422 |
 | `SEC-03` | Security | Phase 5 | PASS | Log scan across all scenarios -> no phone/name/utterance PII |
 | `FE-01` | Frontend | Phase 5 | PASS | Lab control on 500 -> error shown, controls recover |
-| `FE-02` | Frontend | Phase 6 | NOT RUN | State chips (icon + text) & 5 screens pass `axe` |
+| `FE-02` | Frontend | Phase 6–7 | IN PROGRESS | Passport + `StatusChip` pass `axe-core` (remaining 4 screens in Phase 7) |
 | `FE-03` | Frontend | Phase 7 | NOT RUN | Escalation WebSocket -> `role=alert` banner + focus |
-| `FE-04` | Frontend | Phase 6 | NOT RUN | Passport patient view -> plain-language only |
+| `FE-04` | Frontend | Phase 6 | PASS | Passport patient view -> plain-language only + EN/HI + zero raw state enums |
 | `E2E-01` | End-to-End | Phase 9 | NOT RUN | Full 11-beat demo script on scripted channel + DB assertions |
 | `E2E-02` | End-to-End | Phase 9 | NOT RUN | Reset Synthetic Scenario -> new journey, old audit intact |
 
