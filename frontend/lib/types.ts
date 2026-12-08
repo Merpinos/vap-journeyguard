@@ -376,3 +376,37 @@ export interface PatientDbRecord {
   }>;
   storage_tables: Record<string, string>;
 }
+
+export interface LiveCallTurn {
+  at: string;
+  caller: string;
+  reply: string;
+  tools: Array<{ name: string; outcome: string }>;
+  sources: string[];
+  safety: string | null;
+  latency_ms: number;
+}
+
+export interface LiveCall {
+  session_id: string;
+  status: "ACTIVE" | "ENDED";
+  started_at: string;
+  last_activity_at: string;
+  caller_name: string | null;
+  identity_verified: boolean;
+  language: string | null;
+  intent: string | null;
+  journey_id: string | null;
+  journey_code: string | null;
+  journey_state: string | null;
+  extracted: {
+    department?: string;
+    doctor?: string;
+    preferred_time?: string;
+    appointment?: string;
+  };
+  escalation: { reason: string; at: string; source: "safety_rule" | "agent" } | null;
+  turn_count: number;
+  turns: LiveCallTurn[];
+  notifications: Array<{ channel: string; to: string; text: string; at: string; status: string }>;
+}

@@ -52,6 +52,16 @@ class EventBusAndQueue:
             # Redis is a non-durable convenience layer; REST endpoints are authoritative
             pass
 
+    async def publish_staff(self, message: str) -> None:
+        """Push an already-serialised event to the staff dashboard stream."""
+        r = await self._get_redis()
+        if r is None:
+            return
+        try:
+            await r.publish("jg:staff", message)
+        except Exception:
+            pass
+
     async def publish_journey_event(self, journey_id: UUID) -> None:
         r = await self._get_redis()
         if r is None:

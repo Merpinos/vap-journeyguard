@@ -63,6 +63,16 @@ async def voice_status(
     }
 
 
+@router.get("/calls")
+async def list_live_calls(
+    actor: Actor = Depends(require_roles("staff", "admin")),
+) -> dict[str, Any]:
+    """Recent AI receptionist calls for the staff Live Calls panel (newest first)."""
+    from app.voice_agent.live_calls import live_calls
+
+    return {"items": live_calls.list_calls()}
+
+
 @router.post("/turn")
 async def voice_turn(
     body: VoiceTurnIn,
