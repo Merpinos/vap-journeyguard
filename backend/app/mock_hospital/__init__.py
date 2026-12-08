@@ -1,0 +1,1 @@
+# Mock Hospital API package
