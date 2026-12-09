@@ -1,0 +1,97 @@
+name: Live Conversation Eval
+
+# The 63-call PS-01 conversation suite against the live model, every night and on demand. Pytest covers the
+# deterministic layers on every push; this catches model-side regressions (wording, tool choice) that only show
+# up with the real LLM. Needs the OPENAI_API_KEY repository secret; without it the job is skipped.
+
+on:
+  schedule:
+    - cron: "30 20 * * *" # 02:00 IST
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: "Runs of the full suite"
+        default: "1"
+
+jobs:
+  eval:
+    name: 63-call conversation eval (live model)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      DATABASE_URL: postgresql+asyncpg://jg_app:jg_app_dev@127.0.0.1:5432/hospital
+      ADMIN_DATABASE_URL: postgresql+asyncpg://postgres:pg_super_password@127.0.0.1:5432/hospital
+      SIM_DATABASE_URL: postgresql+asyncpg://jg_sim:jg_sim_dev@127.0.0.1:5432/hospital
+      REDIS_URL: redis://127.0.0.1:6379/0
+      JG_ENABLED: "true"
+      JG_SIMULATION_ENABLED: "true"
+      JG_JWT_DEV_SECRET: "ci-dev-jwt-secret-min-32-chars-ok"
+      JG_WEBHOOK_HMAC_SECRET: "ci-webhook-hmac-secret-min-32-chars"
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: hospital
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: pg_super_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Skip without an OpenAI key
+        if: env.OPENAI_API_KEY == ''
+        run: echo "OPENAI_API_KEY secret is not set; skipping the live eval."
+
+      - uses: actions/checkout@v4
+        if: env.OPENAI_API_KEY != ''
+
+      - uses: actions/setup-python@v5
+        if: env.OPENAI_API_KEY != ''
+        with:
+          python-version: "3.13"
+
+      - name: Database roles
+        if: env.OPENAI_API_KEY != ''
+        env:
+          PGPASSWORD: pg_super_password
+        run: psql -h 127.0.0.1 -U postgres -d hospital -f infra/postgres-init.sql
+
+      - name: Install, migrate, seed and prepare the demo hospital
+        if: env.OPENAI_API_KEY != ''
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          alembic upgrade head
+          PYTHONPATH=. python -m app.mock_hospital.seed
+          PYTHONPATH=. python scripts/prepare_demo.py
+
+      - name: Run the conversation eval (whole stack in one process)
+        if: env.OPENAI_API_KEY != ''
+        working-directory: backend
+        run: PYTHONPATH=. python scripts/run_conversation_eval.py --runs ${{ github.event.inputs.runs || '1' }} --min-pass 0.95
+
+      - name: Upload report
+        if: always() && env.OPENAI_API_KEY != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ps01-conversation-eval
+          path: |
+            docs/journeyguard/PS01_CONVERSATION_EVAL.md
+            backend/.cache/conversation_eval_*.json

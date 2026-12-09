@@ -13,8 +13,10 @@
 
 ```mermaid
 flowchart LR
-    Caller["Caller (browser mic / phone audio)"] -->|"audio, full-duplex WS /voice/ws"| Console["Voice console: VAD, barge-in, sentence playback"]
+    Caller["Caller (browser mic)"] -->|"audio, full-duplex WS /voice/ws"| Console["Voice console: VAD, barge-in, sentence playback"]
+    Phone["Caller (phone, Twilio number)"] -->|"8 kHz mu-law media stream, signed webhook"| PhoneLine["Phone line: end-of-speech detection, barge-in"]
     Console --> STT["Smallest AI Pulse STT (EN / HI / Hinglish)"]
+    PhoneLine --> STT
     STT --> Safety{"Deterministic red-flag circuit breaker"}
     Safety -->|"emergency"| Esc["JourneyGuard: single-transaction ESCALATED, routine tasks suspended"]
     Safety -->|"safe"| Orch["Orchestrator: identity gate + deterministic routing"]
@@ -24,10 +26,11 @@ flowchart LR
     JG -->|"idempotency key; live lab check"| Hosp["Hospital gateway (mock hospital API + lab)"]
     JG --> PG[("PostgreSQL 16: journeys, hash-chained events, tasks, intake, call memory, handoffs")]
     JG -->|"enqueue on failure"| Worker["Arq worker: retries, reconciliation, sweeper"]
-    Orch --> Guard["Output guards: no unverified confirmation, no internal ids"]
+    Orch --> Guard["Output guards: confirmations checked against the hospital system's facts, IST only, no internal ids"]
     Guard --> TTS["Smallest AI Lightning TTS (sentence streaming)"]
     TTS --> Console
     Orch -->|"each turn: transcript, tools, extracted details"| Board["Live call board + mock SMS/pager outbox"]
+    Board -->|"saved every turn (voice_calls)"| PG
     Esc --> Redis["Redis pub/sub jg:staff"]
     Board --> Redis
     Redis -->|"WS /ws/staff"| Staff["Staff dashboard: Live Calls, urgent banner, journeys, audit"]
@@ -48,6 +51,7 @@ flowchart LR
 | **State Machine & Truth Ladder** | Deterministic PostgreSQL 16 + FastAPI | Sole authority for `APPOINTMENT_CONFIRMED`, 4-layer idempotency, Arq retry workers, and SHA-256 hash-chained `journey_events`. |
 | **Voice Synthesis (TTS)** | Smallest AI `lightning-v3.1` (`chinmayi`) | Speaks verified template outputs and bilingual guidance; supports immediate user barge-in. |
 | **Caller Identity Gate** | Deterministic (orchestrator + `/patients?phone=`) | Callers start unverified. Record-touching tools require phone **and** name to match, or a new registration; names must have been spoken by the caller; 3 failed attempts lock verification. A patient ID alone is never accepted. |
+| **Confirmation Facts** | Deterministic (orchestrator) | The model only sees IST times and no internal ids. A booking confirmation that names a time or reference the hospital system did not return (or a UTC time) is replaced by the system's own confirmation template; a missing reference is appended. |
 | **Action Routing & Output Guards** | Deterministic (orchestrator) | Forces the verify / register / book / reschedule / report-status / follow-up / intake tool when the caller's words require it, refuses slots that ignore the requested day/time, rejects replies that claim an action no write tool performed, and strips internal ids and redaction placeholders from every reply. |
 | **Front-desk Handoff** | Deterministic (orchestrator + `STAFF_CALLBACK` task) | An explicit request for a person is queued without the model (it cannot be refused or forgotten); frustration or confusion gets an offer first, then a handoff. The journey keeps running; staff close the handoff with a note. |
 | **Pre-visit Intake & Call Memory** | Deterministic storage, LLM extraction | The model extracts intake answers and the unfinished request; the tool stores an intake answer only if the caller actually said it, and memory is offered back only to the verified caller on a later call (14-day window). |

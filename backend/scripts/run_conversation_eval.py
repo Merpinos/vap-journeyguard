@@ -1,8 +1,8 @@
 """Run the PS-01 conversation evaluation suite end to end and write a report.
 
 Each scenario is a full call through POST /api/jg/v1/voice/turn using the configured LLM, real knowledge
-retrieval, the JourneyGuard engine and the mock hospital. Needs Postgres, Redis and the API server on :8000
-(the mock-hospital gateway calls it), exactly as in the demo.
+retrieval, the JourneyGuard engine and the mock hospital, all in this process. Needs Postgres and Redis; no API
+server has to be running.
 
     PYTHONPATH=. .venv/Scripts/python.exe scripts/run_conversation_eval.py
     PYTHONPATH=. .venv/Scripts/python.exe scripts/run_conversation_eval.py --model gpt-5-mini --only RS-
@@ -29,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.journeyguard.config import settings  # noqa: E402
 from app.journeyguard.deps.auth import issue_token  # noqa: E402
+from app.journeyguard.deps.services import serve_hospital_in_process  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.mock_hospital.seed import _asyncpg_dsn  # noqa: E402
 from scripts.eval_scenarios import NEW_CALL, SCENARIOS  # noqa: E402
@@ -353,6 +354,10 @@ async def main() -> None:
     ap.add_argument("--concurrency", type=int, default=4)
     ap.add_argument("--runs", type=int, default=1, help="repeat the suite to measure run-to-run stability")
     ap.add_argument("--no-report", action="store_true", help="print results only; do not overwrite the report")
+    ap.add_argument(
+        "--min-pass", type=float, default=0.0,
+        help="exit with status 1 if any run passes fewer than this share of scenarios (e.g. 0.95 in CI)",
+    )
     args = ap.parse_args()
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -367,6 +372,7 @@ async def main() -> None:
     prefixes = tuple(p.strip() for p in (args.only or "").split(",") if p.strip())
     scenarios = [s for s in SCENARIOS if not prefixes or s["id"].startswith(prefixes)]
     app = create_app()
+    serve_hospital_in_process(app)  # no API server needed
     sem = asyncio.Semaphore(args.concurrency)
     all_runs: list[list[dict[str, Any]]] = []
     for run in range(max(1, args.runs)):
@@ -403,6 +409,9 @@ async def main() -> None:
         report = REPORT_DIR / "PS01_CONVERSATION_EVAL.md"
         report.write_text(build_report(results, meta), encoding="utf-8")
         print(f"report: {report}")
+    worst = min(per_run) / max(len(results), 1) if per_run else 0.0
+    if worst < args.min_pass:
+        sys.exit(f"pass rate {worst:.0%} is below --min-pass {args.min_pass:.0%}")
 
 
 if __name__ == "__main__":
