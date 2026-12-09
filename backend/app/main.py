@@ -10,11 +10,14 @@ from app.journeyguard.config import settings
 from app.journeyguard.routes.appointments import router as appointments_router
 from app.journeyguard.routes.dashboard import router as dashboard_router
 from app.journeyguard.routes.escalations import router as escalations_router
+from app.journeyguard.routes.front_desk import router as front_desk_router
 from app.journeyguard.routes.journeys import router as journeys_router
 from app.journeyguard.routes.recovery import router as recovery_router
 from app.journeyguard.routes.reports import router as reports_router
 from app.journeyguard.routes.simulation import router as simulation_router
 from app.journeyguard.routes.voice import router as voice_router
+from app.journeyguard.routes.telephony import router as telephony_router
+from app.journeyguard.routes.web_call import router as web_call_router
 from app.journeyguard.routes.webhooks import router as webhooks_router
 from app.journeyguard.routes.ws import router as ws_router
 from app.journeyguard.schemas.errors import JGError, jg_error_handler
@@ -40,6 +43,13 @@ async def _lifespan(app: FastAPI):
     yield
     if warm_task is not None and not warm_task.done():
         warm_task.cancel()
+    from app.journeyguard.services import desk_alerts
+
+    try:
+        # A desk phone alert still being sent should not be lost to a restart.
+        await asyncio.wait_for(desk_alerts.drain(), timeout=5.0)
+    except Exception:
+        pass
 
 
 async def _check_dependencies() -> dict[str, bool]:
@@ -80,6 +90,7 @@ def create_app() -> FastAPI:
     # JourneyGuard routes behind JG_ENABLED feature flag (Section 18)
     if settings.JG_ENABLED:
         app.include_router(journeys_router)
+        app.include_router(front_desk_router)
         app.include_router(appointments_router)
         app.include_router(recovery_router)
         app.include_router(escalations_router)
@@ -89,6 +100,8 @@ def create_app() -> FastAPI:
         app.include_router(webhooks_router)
         app.include_router(dashboard_router)
         app.include_router(ws_router)
+        app.include_router(telephony_router)
+        app.include_router(web_call_router)
 
     @app.get("/health")
     async def health() -> JSONResponse:

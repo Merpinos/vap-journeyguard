@@ -39,6 +39,9 @@ function renderWithQuery(ui: React.ReactElement) {
 function installDefaultFetchMock(getEscalations: () => unknown[] = () => []) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
+    if (url.endsWith("/voice/calls")) {
+      return new Response(JSON.stringify({ items: [] }), { status: 200 });
+    }
     if (url.endsWith("/escalations")) {
       return new Response(JSON.stringify({ items: getEscalations() }), { status: 200 });
     }
@@ -263,6 +266,112 @@ describe("FE-03 Staff Dashboard Escalations & FE-02 Multi-Screen Accessibility",
         fetchMock.mock.calls.some(([u, req]) => String(u).endsWith("/takeover") && req?.method === "POST")
       ).toBe(true);
     });
+  });
+
+  it("Live Calls: a voice.call stream event shows the call, its escalation reason and mock notifications", async () => {
+    vi.stubGlobal("fetch", installDefaultFetchMock());
+    render(<HospitalStaffDashboardPage />);
+    await screen.findByText(/No calls yet/);
+
+    const staffWs = MockWebSocket.instances.find((w) => w.url.endsWith("/ws/staff"));
+    await act(async () => {
+      staffWs?.onopen?.();
+      staffWs?.emitMessage({
+        v: 1,
+        type: "voice.call",
+        call: {
+          session_id: "sess-1",
+          status: "ACTIVE",
+          started_at: "2026-12-09T10:00:00Z",
+          last_activity_at: new Date().toISOString(),
+          caller_name: null,
+          identity_verified: false,
+          language: "hinglish",
+          intent: "Emergency / handoff",
+          journey_id: "11111111-1111-1111-1111-111111111111",
+          journey_code: "JRN-1001",
+          journey_state: "ESCALATED",
+          extracted: {},
+          escalation: { reason: "Chest pain / cardiac symptoms", at: "2026-12-09T10:00:05Z", source: "safety_rule" },
+          turn_count: 1,
+          turns: [
+            {
+              at: "2026-12-09T10:00:05Z",
+              caller: "seene mein dard ho raha hai",
+              reply: "I am connecting you with our medical staff now.",
+              tools: [{ name: "escalate_to_human_staff", outcome: "done" }],
+              sources: [],
+              safety: "EMERGENCY",
+              latency_ms: 90,
+            },
+          ],
+          notifications: [
+            { channel: "Pager", to: "On-call front desk", text: "URGENT voice call", at: "2026-12-09T10:00:05Z", status: "QUEUED (mock)" },
+          ],
+        },
+      });
+    });
+
+    expect(await screen.findByText(/Escalated: Chest pain \/ cardiac symptoms/)).toBeInTheDocument();
+    expect(screen.getByText("Unidentified caller")).toBeInTheDocument();
+    expect(screen.getByText(/seene mein dard/)).toBeInTheDocument();
+    expect(screen.getByText(/Pager → On-call front desk/)).toBeInTheDocument();
+  });
+
+  it("Handoffs: a caller waiting for a person is listed with the summary and can be closed with a note", async () => {
+    let open = true;
+    const base = installDefaultFetchMock();
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/handoffs")) {
+        const items = open
+          ? [
+              {
+                handoff_id: "task-1",
+                journey_id: "11111111-1111-1111-1111-111111111111",
+                journey_code: "JRN-2001",
+                caller_name: "Kabir Mehta",
+                reason: "CALLER_REQUEST",
+                summary: "Caller asked to speak to a person. | Caller said: question about my bill",
+                unfinished_request: { intent: "booking", department: "Cardiology" },
+                status: "PENDING",
+                requested_at: "2026-12-09T10:00:00Z",
+                waiting_s: 95,
+              },
+            ]
+          : [];
+        return new Response(JSON.stringify({ items }), { status: 200 });
+      }
+      if (url.endsWith("/tasks/task-1") && init?.method === "PATCH") {
+        open = false;
+        return new Response(JSON.stringify({ task_id: "task-1", status: "DONE" }), { status: 200 });
+      }
+      return base(input, init);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<HospitalStaffDashboardPage />);
+
+    expect(await screen.findByText("Kabir Mehta")).toBeInTheDocument();
+    expect(screen.getByText("Asked for a person")).toBeInTheDocument();
+    expect(screen.getByText(/question about my bill/)).toBeInTheDocument();
+    expect(screen.getByText(/booking · Cardiology/)).toBeInTheDocument();
+
+    const done = screen.getByRole("button", { name: /Spoke to caller/ });
+    expect(done).toBeDisabled(); // a note is required
+    fireEvent.change(screen.getByLabelText(/Note for Kabir Mehta/), { target: { value: "Explained the bill" } });
+    fireEvent.click(done);
+
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([u, req]) =>
+            String(u).endsWith("/tasks/task-1") &&
+            req?.method === "PATCH" &&
+            String(req.body).includes('"action":"RESOLVE"')
+        )
+      ).toBe(true)
+    );
+    expect(await screen.findByText(/No one is waiting/)).toBeInTheDocument();
   });
 
   it("FE-02: Overview, Recovery Logs, Staff Dashboard, and Simulation Lab pass WCAG axe-core audit", async () => {

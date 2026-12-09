@@ -246,10 +246,10 @@ class VoiceAgentBridge:
         reports = data.get("items") or data.get("reports") or []
         if reports:
             rep = reports[0]
-            tpl_id = "T-REPORT-READY" if rep.get("status") == "READY" else "T-REPORT-PENDING"
+            tpl_id = "T-REPORT-READY" if rep.get("status") == "READY" else "T-REPORT-STATUS-PENDING"
             facts = {"test": rep.get("test_name") or "lab", "doctor": doctor_name}
         else:
-            tpl_id = "T-REPORT-PENDING"
+            tpl_id = "T-REPORT-STATUS-PENDING"
             facts = {"test": "lab", "doctor": doctor_name}
         spoken_text, eff_tpl = self.renderer.render(
             tpl_id, facts, verified=True, language=self.language, strict=False
@@ -318,6 +318,7 @@ class VoiceAgentBridge:
         urgency: str = "IMMEDIATE",
         unfinished_request: dict[str, Any] | None = None,
         session_id: str | None = None,
+        callback_phone: str | None = None,
     ) -> dict[str, Any]:
         if not self.enabled:
             return {"jg_enabled": False, "escalated": False}
@@ -331,6 +332,8 @@ class VoiceAgentBridge:
             payload["unfinished_request"] = unfinished_request
         if session_id:
             payload["session_id"] = session_id
+        if callback_phone:
+            payload["callback_phone"] = callback_phone
 
         resp = await self.client.post(
             f"/api/jg/v1/journeys/{journey_id}/escalations",

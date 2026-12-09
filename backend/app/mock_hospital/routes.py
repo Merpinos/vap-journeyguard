@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import delete, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -63,6 +64,57 @@ class ResetMockIn(BaseModel):
     patient_id: str = "PAT-1001"
 
 
+async def _find_by_client_ref(session: AsyncSession, client_ref: str) -> MockAppointment | None:
+    return (
+        await session.execute(select(MockAppointment).where(MockAppointment.client_ref == client_ref))
+    ).scalar_one_or_none()
+
+
+async def _idempotent_replay(session: AsyncSession, existing: MockAppointment, idempotency_key: str) -> JSONResponse:
+    doc = (
+        await session.execute(select(MockDoctor).where(MockDoctor.doctor_id == existing.doctor_id))
+    ).scalar_one()
+    slot = (
+        await session.execute(select(MockSlot).where(MockSlot.slot_id == existing.slot_id))
+    ).scalar_one()
+    await log_request(session, "appointments", "POST", idempotency_key, 200, "IDEMPOTENT_REPLAY")
+    await session.commit()
+    return JSONResponse(
+        status_code=200,
+        content={
+            "appointment_id": existing.appointment_id,
+            "client_ref": existing.client_ref,
+            "patient_id": existing.patient_id,
+            "doctor_id": existing.doctor_id,
+            "doctor_name": doc.name,
+            "department": doc.department,
+            "slot_id": existing.slot_id,
+            "starts_at": slot.starts_at.isoformat(),
+            "status": existing.status,
+        },
+    )
+
+
+async def _slot_taken(session: AsyncSession, idempotency_key: str) -> JSONResponse:
+    await log_request(session, "appointments", "POST", idempotency_key, 409, "SLOT_TAKEN")
+    await session.commit()
+    return JSONResponse(status_code=409, content={"detail": "Slot already booked"})
+
+
+async def _commit_or_conflict(session: AsyncSession, idempotency_key: str) -> JSONResponse | None:
+    """Commit a new booking. If a racing request won the slot (unique index on confirmed slot) or the
+    same key (unique client_ref), answer like a real hospital would: replay or 409, never a 500."""
+    try:
+        await session.commit()
+        return None
+    except IntegrityError:
+        await session.rollback()
+    same_key = await _find_by_client_ref(session, idempotency_key)
+    if same_key is not None:
+        return await _idempotent_replay(session, same_key, idempotency_key)
+    return await _slot_taken(session, idempotency_key)
+
+
 @router.get("/slots")
 async def list_slots(
     doctor_id: str | None = None,
@@ -113,28 +165,7 @@ async def create_appointment(
         )
     ).scalar_one_or_none()
     if existing is not None:
-        doc = (
-            await session.execute(select(MockDoctor).where(MockDoctor.doctor_id == existing.doctor_id))
-        ).scalar_one()
-        slot = (
-            await session.execute(select(MockSlot).where(MockSlot.slot_id == existing.slot_id))
-        ).scalar_one()
-        await log_request(session, "appointments", "POST", idempotency_key, 200, "IDEMPOTENT_REPLAY")
-        await session.commit()
-        return JSONResponse(
-            status_code=200,
-            content={
-                "appointment_id": existing.appointment_id,
-                "client_ref": existing.client_ref,
-                "patient_id": existing.patient_id,
-                "doctor_id": existing.doctor_id,
-                "doctor_name": doc.name,
-                "department": doc.department,
-                "slot_id": existing.slot_id,
-                "starts_at": slot.starts_at.isoformat(),
-                "status": existing.status,
-            },
-        )
+        return await _idempotent_replay(session, existing, idempotency_key)
 
     slot = (
         await session.execute(
@@ -146,9 +177,11 @@ async def create_appointment(
         await session.commit()
         return JSONResponse(status_code=404, content={"detail": "Slot not found"})
     if slot.status != "OPEN":
-        await log_request(session, "appointments", "POST", idempotency_key, 409, "SLOT_TAKEN")
-        await session.commit()
-        return JSONResponse(status_code=409, content={"detail": "Slot already booked"})
+        # A concurrent request with the same key may have booked this slot while we waited for the lock.
+        same_key = await _find_by_client_ref(session, idempotency_key)
+        if same_key is not None:
+            return await _idempotent_replay(session, same_key, idempotency_key)
+        return await _slot_taken(session, idempotency_key)
 
     doc = (
         await session.execute(select(MockDoctor).where(MockDoctor.doctor_id == body.doctor_id))
@@ -172,13 +205,17 @@ async def create_appointment(
 
     if fault.mode == "RESPONSE_LOST":
         await log_request(session, "appointments", "POST", idempotency_key, 504, "RESPONSE_LOST_AFTER_COMMIT")
-        await session.commit()
+        conflict = await _commit_or_conflict(session, idempotency_key)
+        if conflict is not None:
+            return conflict
         delay_s = (fault.delay_ms / 1000.0) if fault.delay_ms > 0 else (settings.JG_HOSPITAL_TIMEOUT_S + 0.5)
         await asyncio.sleep(delay_s)
         return JSONResponse(status_code=504, content={"detail": "Response lost after commit"})
 
     await log_request(session, "appointments", "POST", idempotency_key, 201, "CREATED")
-    await session.commit()
+    conflict = await _commit_or_conflict(session, idempotency_key)
+    if conflict is not None:
+        return conflict
 
     if fault.mode == "SLOW":
         delay_s = (fault.delay_ms / 1000.0) if fault.delay_ms > 0 else (settings.JG_HOSPITAL_TIMEOUT_S + 0.5)

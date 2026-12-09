@@ -12,6 +12,7 @@ from app.journeyguard.deps.auth import Actor, assert_journey_access, can_access_
 from app.journeyguard.deps.services import get_booking_service, get_gateway, get_uow_factory
 from app.journeyguard.gateways.hospital_gateway import HospitalGateway
 from app.journeyguard.models import Patient, PatientJourney
+from app.journeyguard.routes.front_desk import latest_intake
 from app.journeyguard.schemas.errors import Forbidden, InvalidTransition, NotFound, ValidationErrorJG
 from app.journeyguard.schemas.journeys import (
     CheckpointIn,
@@ -177,9 +178,12 @@ async def list_patients(
     """
     sees_all = actor.role in ("staff", "admin", "system", "engine", "worker", "voice_agent")
     async with uow_factory() as uow:
-        stmt = select(Patient).order_by(Patient.patient_id.asc()).limit(limit)
+        stmt = select(Patient).order_by(Patient.patient_id.asc())
         if phone:
+            # Bounded by the phone filter; the limit is applied after sorting by recency below.
             stmt = stmt.where(Patient.phone == "".join(ch for ch in phone if ch.isdigit())[-10:])
+        else:
+            stmt = stmt.limit(limit)
         p_rows = (await uow.session.execute(stmt)).scalars().all()
         items: list[dict[str, Any]] = []
         for pat in p_rows:
@@ -210,8 +214,14 @@ async def list_patients(
                     "state": j.state if j else None,
                     "needs_human": bool(j.needs_human) if j else False,
                     "is_synthetic": bool(j.is_synthetic) if j else False,
+                    "journey_opened_at": j.opened_at.isoformat() if j and j.opened_at else None,
                 }
             )
+        if phone:
+            # Several records can share a phone (re-registration, family members): newest journey first,
+            # so caller verification lands on the record the caller is actually using.
+            items.sort(key=lambda it: it["journey_opened_at"] or "", reverse=True)
+            items = items[:limit]
         return {"items": items}
 
 
@@ -246,8 +256,10 @@ async def get_patient_record(
         req_items: list[dict[str, Any]] = []
         checkpoint_items: list[dict[str, Any]] = []
         report_links: list[dict[str, Any]] = []
+        intake: dict[str, Any] | None = None
 
         if active_j is not None:
+            intake = await latest_intake(uow, active_j)
             from app.journeyguard.models import AppointmentRequest, JourneyCheckpoint
 
             r_rows = (
@@ -303,7 +315,7 @@ async def get_patient_record(
                     "link_id": str(lr.link_id),
                     "hospital_report_id": lr.hospital_report_id,
                     "test_name": lr.test_name,
-                    "status": lr.status,
+                    "status": lr.last_known_status,
                     "ready_at": lr.ready_at.isoformat() if lr.ready_at else None,
                 }
                 for lr in l_rows
@@ -361,6 +373,7 @@ async def get_patient_record(
         "all_journeys": [_serialize_journey(jr) for jr in j_rows],
         "appointment_requests": req_items,
         "checkpoints": checkpoint_items,
+        "intake": intake,
         "lab_reports": mock_reports or report_links,
         "hospital_appointments": mock_appointments,
         "storage_tables": {

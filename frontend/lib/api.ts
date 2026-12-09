@@ -5,6 +5,7 @@ import type {
   EscalationItem,
   HospitalSlotItem,
   JourneySummary,
+  LiveCall,
   OverviewData,
   PassportData,
   PatientDbRecord,
@@ -12,6 +13,7 @@ import type {
   RecoveryLogItem,
   SimulationRun,
   SimulationScenario,
+  StaffHandoff,
   TaskItem,
   VoiceStatus,
   VoiceTurnResponse,
@@ -180,6 +182,26 @@ export const jgApi = {
       throw new Error(`CSV export failed (${res.status})`);
     }
     return await res.text();
+  },
+  listLiveCalls: () => apiFetch<{ items: LiveCall[] }>("/voice/calls", {}, "staff"),
+  listHandoffs: () => apiFetch<{ items: StaffHandoff[] }>("/handoffs", {}, "staff"),
+  /** One test push to the desk phone (ntfy), to check the set-up. */
+  testDeskPhone: () =>
+    apiFetch<{ enabled: boolean; sent: boolean; message: string }>("/desk-alerts/test", { method: "POST" }, "staff"),
+  resolveHandoff: (handoffId: string, note: string) =>
+    apiFetch<{ task_id: string; status: string }>(
+      `/tasks/${handoffId}`,
+      { method: "PATCH", body: JSON.stringify({ action: "RESOLVE", note }) },
+      "staff"
+    ),
+  /** Demo only: the mock hospital lab releases a report (stands in for the real lab system). */
+  releaseMockLabReport: async (reportId: string): Promise<void> => {
+    const res = await fetch(`${API_BASE.replace(/\/api\/jg\/v1$/, "")}/mock-hospital/v1/admin/release-report`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ report_id: reportId }),
+    });
+    if (!res.ok) throw new Error(`Lab release failed (${res.status})`);
   },
   listEscalations: (status = "") =>
     apiFetch<{ items: EscalationItem[] }>(

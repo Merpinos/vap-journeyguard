@@ -105,7 +105,7 @@ async def test_phase8_voice_tools_livekit_disconnect_and_emergency(harness):
         # 5. Check reports + request follow-up while PENDING -> returns T-REPORT-PENDING (202)
         #    and attempting FOLLOW_UP booking directly while PENDING returns 409
         rep_status = await bridge.check_report_status(journey_id)
-        assert rep_status["template_id"] == "T-REPORT-PENDING"
+        assert rep_status["template_id"] == "T-REPORT-STATUS-PENDING"  # a status check saves nothing
 
         fu_wait = await bridge.request_follow_up(
             journey_id,

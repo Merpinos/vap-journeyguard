@@ -1,10 +1,12 @@
 from functools import lru_cache
 
 import httpx
+from fastapi import Depends
 
 from app.journeyguard.config import settings
 from app.journeyguard.gateways.mock_gateway import MockHospitalGateway
 from app.journeyguard.services.booking_service import BookingService
+from app.journeyguard.services.desk_alerts import DeskAlerter
 from app.journeyguard.services.escalation_service import EscalationService
 from app.journeyguard.services.journey_mover import JourneyMover
 from app.journeyguard.services.queue import EventBusAndQueue
@@ -24,8 +26,32 @@ def get_queue() -> EventBusAndQueue:
     return EventBusAndQueue(redis_url=settings.REDIS_URL)
 
 
+def get_desk_alerter(uow_factory: UnitOfWorkFactory = Depends(get_uow_factory)) -> DeskAlerter:
+    """The desk phone alerter (ntfy). Disabled, and a no-op, until DESK_ALERT_NTFY_TOPIC is set."""
+    return DeskAlerter.from_settings(uow_factory)
+
+
+_IN_PROCESS_APP = None
+
+
+def serve_hospital_in_process(app) -> None:
+    """Scripts (eval, demo prep) run the whole stack in one process: hospital calls go to this app's own mock
+    hospital routes instead of MOCK_HOSPITAL_BASE_URL, so no API server has to be running."""
+    global _IN_PROCESS_APP
+    _IN_PROCESS_APP = app
+    for dep in (
+        get_http_client, get_gateway, get_booking_service, get_recovery_service, get_report_service,
+        get_simulation_service,
+    ):
+        dep.cache_clear()
+
+
 @lru_cache(maxsize=1)
 def get_http_client() -> httpx.AsyncClient:
+    if _IN_PROCESS_APP is not None:
+        return httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=_IN_PROCESS_APP), timeout=settings.JG_HOSPITAL_TIMEOUT_S
+        )
     return httpx.AsyncClient(timeout=settings.JG_HOSPITAL_TIMEOUT_S)
 
 

@@ -2,12 +2,14 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ActiveJourneysTable } from "@/components/staff/ActiveJourneysTable";
+import { HandoffsPanel } from "@/components/staff/HandoffsPanel";
 import { JourneyDrawer } from "@/components/staff/JourneyDrawer";
+import { LiveCallsPanel } from "@/components/staff/LiveCallsPanel";
 import { PendingTasksPanel } from "@/components/staff/PendingTasksPanel";
 import { UrgentAlertBanner } from "@/components/staff/UrgentAlertBanner";
 import { useStaffStream, type StaffStreamEvent } from "@/hooks/useStaffStream";
 import { jgApi } from "@/lib/api";
-import type { AuditEventItem, EscalationItem, JourneySummary, TaskItem } from "@/lib/types";
+import type { AuditEventItem, EscalationItem, JourneySummary, LiveCall, StaffHandoff, TaskItem } from "@/lib/types";
 
 export default function HospitalStaffDashboardPage() {
   const [escalations, setEscalations] = useState<EscalationItem[]>([]);
@@ -19,6 +21,27 @@ export default function HospitalStaffDashboardPage() {
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
   const [takingOver, setTakingOver] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [calls, setCalls] = useState<LiveCall[]>([]);
+  const [handoffs, setHandoffs] = useState<StaffHandoff[]>([]);
+  const [busyHandoffId, setBusyHandoffId] = useState<string | null>(null);
+
+  const loadHandoffs = useCallback(async () => {
+    try {
+      const res = await jgApi.listHandoffs();
+      setHandoffs(Array.isArray(res.items) ? res.items : []);
+    } catch {
+      // Keep the last list on a transient error
+    }
+  }, []);
+
+  const loadCalls = useCallback(async () => {
+    try {
+      const res = await jgApi.listLiveCalls();
+      setCalls(Array.isArray(res.items) ? res.items : []);
+    } catch {
+      // Live calls are an operational view; keep the last snapshot on a transient error
+    }
+  }, []);
 
   const loadBoard = useCallback(async () => {
     try {
@@ -68,7 +91,9 @@ export default function HospitalStaffDashboardPage() {
 
   useEffect(() => {
     void loadBoard();
-  }, [loadBoard]);
+    void loadCalls();
+    void loadHandoffs();
+  }, [loadBoard, loadCalls, loadHandoffs]);
 
   useEffect(() => {
     void loadSelectedDetails(selectedJourneyId);
@@ -76,6 +101,16 @@ export default function HospitalStaffDashboardPage() {
 
   const handleStreamEvent = useCallback(
     (ev: StaffStreamEvent) => {
+      if (ev.type === "voice.call" && ev.call && typeof ev.call === "object") {
+        const incoming = ev.call as LiveCall;
+        setCalls((prev) => [incoming, ...prev.filter((c) => c.session_id !== incoming.session_id)]);
+        if (incoming.handoff) void loadHandoffs();
+        return;
+      }
+      if (ev.type === "handoff.requested") {
+        void loadHandoffs();
+        return;
+      }
       if (
         ev.type === "escalation.created" ||
         ev.type === "ESCALATION_TRIGGERED" ||
@@ -111,12 +146,26 @@ export default function HospitalStaffDashboardPage() {
         void loadSelectedDetails(selectedJourneyId);
       }
     },
-    [loadBoard, loadSelectedDetails, selectedJourneyId]
+    [loadBoard, loadHandoffs, loadSelectedDetails, selectedJourneyId]
   );
 
   const { connected } = useStaffStream(handleStreamEvent, () => {
     void loadBoard();
+    void loadCalls();
+    void loadHandoffs();
   });
+
+  const handleResolveHandoff = async (handoffId: string, note: string) => {
+    try {
+      setBusyHandoffId(handoffId);
+      await jgApi.resolveHandoff(handoffId, note);
+      await loadHandoffs();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to close the handoff");
+    } finally {
+      setBusyHandoffId(null);
+    }
+  };
 
   const selectedJourney =
     journeys.find((j) => j.journey_id === selectedJourneyId) || null;
@@ -207,7 +256,7 @@ export default function HospitalStaffDashboardPage() {
         <div>
           <h1 className="text-2xl font-bold text-[#0A2540]">Hospital Staff Dashboard</h1>
           <p className="text-sm text-[#475467]">
-            Real-time escalations, active patient journeys, and manual recovery controls.
+            Live AI receptionist calls, real-time escalations, active patient journeys, and manual recovery controls.
           </p>
         </div>
         <span
@@ -241,6 +290,14 @@ export default function HospitalStaffDashboardPage() {
 
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-12">
         <div className="space-y-6 xl:col-span-8">
+          <LiveCallsPanel calls={calls} onOpenJourney={(id) => setSelectedJourneyId(id)} />
+          <HandoffsPanel
+            handoffs={handoffs}
+            busyId={busyHandoffId}
+            onResolve={handleResolveHandoff}
+            onOpenJourney={(id) => setSelectedJourneyId(id)}
+            onTestDeskPhone={async () => (await jgApi.testDeskPhone()).message}
+          />
           <ActiveJourneysTable
             journeys={journeys}
             selectedJourneyId={selectedJourneyId}

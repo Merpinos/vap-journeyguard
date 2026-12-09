@@ -1,0 +1,101 @@
+import json
+
+from app.voice_agent.live_calls import MAX_CALLS, LiveCallBoard
+
+
+def _turn(sid: str, transcript: str, tools: list[dict] | None = None, safety: dict | None = None, **extra) -> dict:
+    return {
+        "session_id": sid,
+        "transcript": transcript,
+        "reply_text": "ok",
+        "tool_calls": tools or [],
+        "grounded_sources": [],
+        "safety_trigger": safety,
+        "identity_verified": extra.get("verified", False),
+        "journey_state": extra.get("state"),
+        "language_detected": "en",
+    }
+
+
+def test_booking_call_is_summarised_for_staff() -> None:
+    board = LiveCallBoard()
+    board.record_turn(
+        payload=_turn("s1", "I'm new, Kiran Shah, 9123400333", [
+            {"name": "register_new_patient", "args": {"full_name": "Kiran Shah"}, "result": {"patient_id": "PAT-X"}},
+        ], verified=True),
+        latencies={"llm_ms": 900},
+    )
+    call = board.record_turn(
+        payload=_turn("s1", "cardiology tomorrow morning", [
+            {"name": "book_appointment", "args": {"department": "cardiology", "preferred_time": "tomorrow morning"},
+             "result": {"verified": True, "doctor_name": "Dr. Arjun Patel", "department": "Cardiology",
+                        "display_time_ist": "Thu 10 Dec 10:00 AM IST"}},
+        ], verified=True, state="APPOINTMENT_CONFIRMED"),
+        latencies={"llm_ms": 1200},
+    )
+    assert call["caller_name"] == "Kiran Shah"
+    assert call["intent"] == "Booking"
+    assert call["extracted"]["department"] == "cardiology"
+    assert "Dr. Arjun Patel" in call["extracted"]["appointment"]
+    assert call["turns"][-1]["tools"] == [{"name": "book_appointment", "outcome": "CONFIRMED"}]
+    assert call["status"] == "ACTIVE" and call["turn_count"] == 2
+    # Phone numbers never reach the staff stream.
+    assert "9123400333" not in json.dumps(call)
+
+
+def test_emergency_reason_comes_from_safety_rule() -> None:
+    board = LiveCallBoard()
+    call = board.record_turn(
+        payload=_turn("s2", "chest pain", [{"name": "escalate_to_human_staff", "result": {}}],
+                      safety={"category": "EMERGENCY", "matched_rule": "chest_pain_cardiac", "must_escalate": True}),
+        latencies={},
+    )
+    assert call["intent"] == "Emergency / handoff"
+    assert call["escalation"]["reason"] == "Chest pain / cardiac symptoms"
+    assert json.loads(LiveCallBoard.event(call))["type"] == "voice.call"
+
+
+def test_board_is_bounded_and_newest_first() -> None:
+    board = LiveCallBoard()
+    for i in range(MAX_CALLS + 5):
+        board.record_turn(payload=_turn(f"s{i}", "hello"), latencies={})
+    calls = board.list_calls()
+    assert len(calls) == MAX_CALLS
+    assert calls[0]["session_id"] == f"s{MAX_CALLS + 4}"
+
+
+def test_confirmation_and_escalation_queue_mock_notifications() -> None:
+    board = LiveCallBoard()
+    call = board.record_turn(
+        payload=_turn("s3", "book", [{"name": "book_appointment", "args": {},
+                                      "result": {"verified": True, "doctor_name": "Dr. A", "hospital_appointment_id": "APT-1"}}]),
+        latencies={},
+    )
+    assert [n["channel"] for n in call["notifications"]] == ["SMS"]
+    assert "APT-1" in call["notifications"][0]["text"]
+    call = board.record_turn(
+        payload=_turn("s3", "chest pain", safety={"category": "EMERGENCY", "matched_rule": "chest_pain_cardiac", "must_escalate": True}),
+        latencies={},
+    )
+    assert [n["channel"] for n in call["notifications"]] == ["SMS", "Pager"]
+
+
+def test_queue_status_counts_bookings_ahead_today() -> None:
+    from datetime import datetime, timedelta, timezone
+
+    from app.voice_agent.orchestrator import queue_status
+
+    ist = timezone(timedelta(hours=5, minutes=30))
+    now = datetime(2026, 12, 9, 10, 0, tzinfo=ist)
+    day = "2026-12-09"
+    slots = [
+        {"slot_id": "a", "date_ist": day, "time_24h": "09:00", "status": "BOOKED"},  # already past
+        {"slot_id": "b", "date_ist": day, "time_24h": "10:30", "status": "BOOKED"},
+        {"slot_id": "c", "date_ist": day, "time_24h": "11:00", "status": "OPEN"},
+        {"slot_id": "d", "date_ist": day, "time_24h": "11:30", "status": "BOOKED"},
+        {"slot_id": "me", "date_ist": day, "time_24h": "12:00", "time_12h": "12:00 PM", "status": "BOOKED", "doctor_name": "Dr. A"},
+    ]
+    res = queue_status(slots, "me", now=now)
+    assert res["patients_ahead"] == 2 and res["is_today"] is True
+    assert res["appointment"].startswith("today")
+    assert queue_status(slots, "missing", now=now)["code"] == "APPOINTMENT_NOT_FOUND"

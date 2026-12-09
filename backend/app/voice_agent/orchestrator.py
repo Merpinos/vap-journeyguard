@@ -6,7 +6,7 @@ import json
 import re
 import time
 from collections.abc import AsyncIterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from uuid import uuid4
@@ -15,11 +15,14 @@ import httpx
 
 from app.journeyguard.config import settings
 from app.journeyguard.deps.auth import issue_token
+from app.journeyguard.deps.services import get_queue
+from app.voice_agent.live_calls import LiveCallBoard, live_calls
 from app.journeyguard.security.redaction import redact_text
 from app.voice_agent.knowledge_base import HospitalKnowledgeBase
 from app.voice_agent.safety import ClinicalSafetyCircuitBreaker
 from app.voice_agent.speech import SmallestSpeechClient, split_spoken_sentences
 from app.voice_agent.tools import VoiceAgentBridge, VoiceTemplateRenderer
+from app.journeyguard.services.timefmt import to_ist
 
 _DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
 _HINGLISH_MARKERS = frozenset({
@@ -82,17 +85,21 @@ OPENAI_TOOLS_SCHEMA: list[dict[str, Any]] = [
     {
         "type": "function",
         "function": {
-            "name": "save_intake_progress",
-            "description": "Save an INTENT checkpoint preserving patient slot/doctor intake details before external calls.",
+            "name": "record_intake",
+            "description": (
+                "Record the verified caller's pre-visit intake answers exactly as they said them (pass only fields "
+                "they actually answered; earlier answers are kept). Never interpret or comment on them."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "journey_id": {"type": "string"},
-                    "doctor_id": {"type": "string"},
-                    "slot_id": {"type": "string"},
-                    "note": {"type": "string"},
+                    "visit_reason": {"type": "string", "description": "What the visit is for, in the caller's words"},
+                    "existing_conditions": {"type": "string", "description": "Known conditions, e.g. diabetes; 'none' if they said none"},
+                    "allergies": {"type": "string", "description": "Allergies; 'none' if they said none"},
+                    "current_medications": {"type": "string", "description": "Regular medicines; 'none' if they said none"},
+                    "insurance": {"type": "string", "description": "Insurer / TPA name, or 'self-pay'"},
+                    "assistance_needs": {"type": "string", "description": "e.g. wheelchair, interpreter"},
                 },
-                "required": ["journey_id"],
             },
         },
     },
@@ -146,12 +153,11 @@ OPENAI_TOOLS_SCHEMA: list[dict[str, Any]] = [
             "name": "reschedule_appointment",
             "description": (
                 "Move the verified caller's existing appointment to a new open slot (cancels the old one only after the new "
-                "slot is found). By default changes their current confirmed appointment; pass preferred_time with day and time."
+                "slot is found). Always changes their current confirmed appointment; pass preferred_time with day and time."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "cancel_request_id": {"type": "string", "description": "Optional; defaults to the caller's confirmed appointment"},
                     "new_doctor_id": {"type": "string"},
                     "doctor_name": {"type": "string"},
                     "department": {"type": "string"},
@@ -166,29 +172,31 @@ OPENAI_TOOLS_SCHEMA: list[dict[str, Any]] = [
         "type": "function",
         "function": {
             "name": "check_report_status",
-            "description": "Check lab report status on the patient's journey.",
-            "parameters": {
-                "type": "object",
-                "properties": {"journey_id": {"type": "string"}},
-                "required": ["journey_id"],
-            },
+            "description": "Check, live with the lab, the status of the verified caller's own lab reports.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "check_queue_status",
+            "description": (
+                "OPD queue status for the verified caller's confirmed appointment: patients booked ahead of them "
+                "with the same doctor that day and their expected turn."
+            ),
+            "parameters": {"type": "object", "properties": {}},
         },
     },
     {
         "type": "function",
         "function": {
             "name": "request_follow_up",
-            "description": "Request a follow-up linked to a lab report (gates until report is READY).",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "journey_id": {"type": "string"},
-                    "report_id": {"type": "string"},
-                    "doctor_id": {"type": "string"},
-                    "test_name": {"type": "string"},
-                },
-                "required": ["journey_id", "report_id", "doctor_id"],
-            },
+            "description": (
+                "Ask for a follow-up consultation about the caller's lab report with their own doctor. If the report is "
+                "not ready, JourneyGuard waits for it and offers the follow-up when it is; if it is ready, book the "
+                "follow-up slot next with book_appointment."
+            ),
+            "parameters": {"type": "object", "properties": {}},
         },
     },
     {
@@ -219,7 +227,67 @@ OPENAI_TOOLS_SCHEMA: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "transfer_to_staff",
+            "description": (
+                "Non-emergency handoff to a human at the front desk: the caller asked for a person, is upset or "
+                "confused, or you cannot help after trying. Staff get your summary so the caller need not repeat it. "
+                "Not for urgent symptoms (those use escalate_to_human_staff)."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "reason": {
+                        "type": "string",
+                        "enum": ["CALLER_REQUEST", "CALLER_UPSET", "CALLER_CONFUSED", "AGENT_CANNOT_HELP", "VERIFICATION_FAILED"],
+                    },
+                    "summary": {"type": "string", "description": "One or two sentences: who is calling and what they need"},
+                },
+                "required": ["reason", "summary"],
+            },
+        },
+    },
 ]
+
+
+def queue_status(slots: list[dict[str, Any]], slot_id: str, *, now: datetime | None = None) -> dict[str, Any]:
+    """Queue position from the doctor's bookings that day (patients booked between now and the caller's slot)."""
+    mine = next((s for s in slots if s.get("slot_id") == slot_id), None)
+    if mine is None:
+        return {"error": True, "code": "APPOINTMENT_NOT_FOUND", "message": "Could not find the caller's slot."}
+    now_ist = (now or datetime.now(_IST)).astimezone(_IST)
+    day, my_time = str(mine.get("date_ist")), str(mine.get("time_24h"))
+    is_today = day == now_ist.strftime("%Y-%m-%d")
+    floor = now_ist.strftime("%H:%M") if is_today else "00:00"
+    ahead = [
+        s for s in slots
+        if s.get("date_ist") == day and s.get("status") != "OPEN" and s.get("slot_id") != slot_id
+        and floor <= str(s.get("time_24h")) < my_time
+    ]
+    return {
+        "doctor_name": mine.get("doctor_name"),
+        "department": mine.get("department"),
+        "appointment": f"{spoken_day_label(day, today=now_ist.date())}, {mine.get('time_12h')} IST",
+        "is_today": is_today,
+        "patients_ahead": len(ahead),
+        "say": (
+            "There is no one booked ahead of you" if not ahead
+            else f"There {'is 1 patient' if len(ahead) == 1 else f'are {len(ahead)} patients'} booked ahead of you"
+        ),
+        "note": (
+            "Estimated from today's bookings; ask them to check in at the OPD desk 15 minutes early for a token."
+            if is_today else "The OPD queue opens on the appointment day; these are the bookings before theirs that day."
+        ),
+    }
+
+
+def preference_text(st: "ConversationState", args: dict[str, Any]) -> str:
+    """The day/time the caller asked for: tool argument, this turn, or what they said earlier in the call."""
+    said_now = st.last_utterance or ""
+    earlier = "" if has_time_preference(said_now) else (st.time_preference or "")
+    return " ".join(p for p in [str(args.get("preferred_time") or ""), said_now, earlier] if p)
 
 
 def is_valid_mobile(digits: str) -> bool:
@@ -239,6 +307,7 @@ def caller_said_name(st: "ConversationState", full_name: str) -> bool:
 
 _UNVERIFIED_TOOLS = frozenset({
     "verify_caller", "register_new_patient", "search_hospital_knowledge", "list_available_slots", "escalate_to_human_staff",
+    "transfer_to_staff",
 })
 
 
@@ -262,6 +331,38 @@ _BOOK_RE = re.compile(r"\b(book|appointment chahiye|slot chahiye|schedule (me|an
 _FIRST_AVAILABLE_RE = re.compile(
     r"\b(first available|earliest|any (slot|time|doctor)|whichever|pehla (slot|available)|jo bhi)\b", re.IGNORECASE
 )
+_WANT_VISIT_RE = re.compile(
+    r"\b(i need|i want|i('|’)?d like|i would like|looking for|want to see|need to see|have to see|dikhana|milna)\b",
+    re.IGNORECASE,
+)
+# A verified caller volunteering intake facts ("I'm allergic to penicillin", "I take thyroid tablets").
+_INTAKE_RE = re.compile(
+    r"\b(allerg\w*|medicin\w*|medication\w*|tablets?|insulin|inhaler|insurance|insurer|tpa|self[- ]?pay|"
+    r"diabet\w*|blood pressure|hypertension|thyroid|asthma|check-?up|wheelchair|interpreter|"
+    r"i take|i('|’)?m on|please note)\b",
+    re.IGNORECASE,
+)
+_QUESTION_START_RE = re.compile(
+    r"^\s*(do|does|can|could|is|are|what|how|which|will|would|should|where|when|why)\b|\?\s*$", re.IGNORECASE
+)
+_REPORT_QUESTION_RE = re.compile(
+    r"\b(reports?|results?)\b.*\b(ready|status|available|back|out|come|came)\b|"
+    r"\b(ready|status)\b.*\b(reports?|results?)\b|\breport (aayi|aa gayi|ready hai)\b",
+    re.IGNORECASE,
+)
+# "Okay, book it" / "yes please" right after the receptionist offered a specific slot.
+_ACCEPT_RE = re.compile(
+    r"\b(book it|book that|book this|book (that|this|the) (one|slot)|yes|yeah|yep|okay|ok|sure|go ahead|please do|"
+    r"confirm( it)?|that works|haan|ji haan|theek hai|kar do)\b",
+    re.IGNORECASE,
+)
+_OFFERED_BOOKING_RE = re.compile(
+    r"\b(shall|should|can|may) i book\b|\bwould you like (me )?to book\b|\bdo you want (me )?to book\b|"
+    r"\bbook (this|that|it) for you\b|\bwant me to book\b",
+    re.IGNORECASE,
+)
+_FOLLOW_UP_RE = re.compile(r"\bfollow[- ]?up\b|\breview (visit|consultation|appointment)\b", re.IGNORECASE)
+_REPORT_STATES = ("VISIT_COMPLETED", "REPORT_PENDING", "REPORT_READY")
 _TIME_PREF_RE = re.compile(r"\b(morning|afternoon|evening|subah|dopahar|shaam)\b", re.IGNORECASE)
 
 
@@ -334,6 +435,11 @@ _DEPT_KEYWORDS = (
 )
 
 
+def department_label(dept: str) -> str:
+    """Display form of a canonical department: 'ENT', 'General Medicine'."""
+    return "ENT" if dept == "ent" else dept.title()
+
+
 def normalize_department(text: str) -> str:
     """Map free text ('heart doctor', 'ENT', 'Cardiology dept') to a canonical department name, or ''."""
     low = (text or "").strip().lower()
@@ -391,6 +497,81 @@ def summarize_open_slots(slots: list[dict[str, Any]], pref: str, *, limit: int =
     }
 
 
+# Tool-result fields the model must not see: UTC timestamps (it read them out as "06:00 UTC"), the raw template
+# facts, and internal ids it has no use for (and could pass back as arguments).
+_MODEL_HIDDEN_KEYS = frozenset({
+    "voice", "starts_at", "opened_at", "updated_at", "closed_at", "ack_deadline_at", "next_retry_at", "ready_at",
+    "journey_id", "request_id", "cancelled_request_id", "task_id", "handoff_id", "escalation_id", "checkpoint_id",
+    "version", "delivered_template_id", "template_id",
+})
+
+
+def model_view(value: Any) -> Any:
+    """What the model is shown of a tool result: IST times only, no internal ids."""
+    if isinstance(value, dict):
+        out: dict[str, Any] = {}
+        for k, v in value.items():
+            if k == "starts_at" and v:
+                dt = to_ist(v)
+                if dt is not None:
+                    out["when_ist"] = dt.strftime("%a %d %b %Y, %I:%M %p IST")
+                continue
+            if k in _MODEL_HIDDEN_KEYS:
+                continue
+            out[k] = model_view(v)
+        return out
+    if isinstance(value, list):
+        return [model_view(v) for v in value]
+    return value
+
+
+_SPOKEN_TIME_RE = re.compile(
+    r"\b(\d{1,2})(?:[:.](\d{2}))?\s*(a\.?\s?m\.?|p\.?\s?m\.?)(?![a-z])|\b(\d{1,2}):(\d{2})\b", re.IGNORECASE
+)
+_APPOINTMENT_REF_RE = re.compile(r"\bAPT-[A-Z0-9]{4,}\b")
+_UTC_ASIDE_RE = re.compile(r"\s*\(?\b\d{1,2}[:.]\d{2}\s*(?:hrs\s*)?UTC\b\)?|\s*\(?\bUTC\b\)?", re.IGNORECASE)
+
+
+def spoken_times(text: str) -> list[set[int]]:
+    """Clock times in a reply, as minutes after midnight. A bare "2:30" may be morning or afternoon."""
+    out: list[set[int]] = []
+    for m in _SPOKEN_TIME_RE.finditer(text or ""):
+        if m.group(3):
+            h, mi = int(m.group(1)), int(m.group(2) or 0)
+            if h > 12 or mi > 59:
+                continue
+            h = h % 12 + (12 if m.group(3).lower().startswith("p") else 0)
+            out.append({h * 60 + mi})
+        else:
+            h, mi = int(m.group(4)), int(m.group(5))
+            if h > 23 or mi > 59:
+                continue
+            out.append({h * 60 + mi, (h + 12) * 60 + mi} if h < 12 else {h * 60 + mi})
+    return out
+
+
+def fact_problems(reply: str, sources: str) -> list[str]:
+    """Facts in a confirmation reply that the hospital system did not give: an appointment reference or a clock
+    time that appears in no tool result, knowledge source or caller utterance of this call, or a UTC time."""
+    problems: list[str] = []
+    known_refs = set(_APPOINTMENT_REF_RE.findall(sources))
+    for ref in _APPOINTMENT_REF_RE.findall(reply):
+        if ref not in known_refs:
+            problems.append(f"unknown reference {ref}")
+    known_times: set[int] = set().union(*spoken_times(sources)) if sources else set()
+    for options in spoken_times(reply):
+        if not options & known_times:
+            problems.append(f"time not from the hospital system ({sorted(options)[0] // 60:02d}:{sorted(options)[0] % 60:02d})")
+    if re.search(r"\bUTC\b", reply):
+        problems.append("UTC time")
+    return problems
+
+
+def strip_utc_asides(text: str) -> str:
+    """Callers hear IST only: drop "(06:00 UTC)" style asides the model sometimes adds."""
+    return _UTC_ASIDE_RE.sub("", text) if re.search(r"\bUTC\b", text or "") else text
+
+
 def scrub_internal_ids(text: str) -> str:
     """Patient and slot ids are internal: never read them out to a caller."""
     text = _PLACEHOLDER_RE.sub("the number you gave", text or "")
@@ -413,12 +594,18 @@ def detect_spoken_language(text: str, hint: str | None = None) -> str:
 logger = logging.getLogger(__name__)
 
 IDENTITY_REQUIRED_TOOLS = frozenset({
+    "check_queue_status",
     "get_patient_context",
-    "save_intake_progress",
+    "record_intake",
     "book_appointment",
     "reschedule_appointment",
     "check_report_status",
     "request_follow_up",
+})
+# Tools that change a record. Read-only tools (verify, lookups, search) never back a claim like "I've noted it".
+_WRITE_TOOLS = frozenset({
+    "register_new_patient", "book_appointment", "reschedule_appointment", "record_intake",
+    "request_follow_up", "transfer_to_staff", "escalate_to_human_staff",
 })
 MAX_VERIFY_ATTEMPTS = 3
 MAX_LLM_ROUNDS = 5
@@ -437,7 +624,10 @@ _DEFERRAL_RE = re.compile(
 )
 # Replies that claim a record change; only allowed when a tool actually ran this turn.
 _ACTION_CLAIM_RE = re.compile(
-    r"\b(i('|’)ve|i have|we('|’)ve|we have)\s+(now\s+)?(registered|booked|moved|rescheduled|cancelled|canceled|created)\b|"
+    r"\b(i('|’)ve|i have|we('|’)ve|we have)\s+(now\s+)?(also\s+)?(registered|booked|moved|rescheduled|cancelled|canceled|created|"
+    r"recorded|noted|logged|saved|added|set up|requested|transferred|connected)\b|"
+    r"\bi('|’)ll (monitor|book (it|the follow-?up) automatically|note (that|this|your))\b|"
+    r"(^|[.!]\s+)booked[.!,]|\byou('|’)re (now |all )?booked\b|\bbooking (is )?(done|complete)\b|"
     r"\byou('|’)re (now )?registered\b|\byou are (now )?registered\b",
     re.IGNORECASE,
 )
@@ -458,6 +648,66 @@ def extract_spoken_phone(text: str) -> str | None:
     return digits if len(digits) == 10 else None
 
 
+# The caller explicitly wants a person. Forces the non-urgent handoff tool on that turn.
+_HUMAN_REQUEST_RE = re.compile(
+    r"\b(speak|talk|connect|transfer|put me through|pass me)\b[^.?!]{0,30}\b(human|person|real person|someone|somebody|"
+    r"receptionist|operator|staff|front desk|agent|representative|manager)\b|"
+    r"\b(real|actual|live) (human|person)\b|\bhuman,? please\b|\bnot (a|another|this) (bot|robot|machine)\b|"
+    r"\b(kisi|kisi se|insaan|aadmi|staff|receptionist)\b[^.?!]{0,20}\bbaat\b|इंसान से बात|किसी से बात|स्टाफ से बात",
+    re.IGNORECASE,
+)
+# Frustration or confusion. One signal: offer a person; two in a call: hand off.
+_DISTRESS_RE = re.compile(
+    r"\b(this is (useless|ridiculous|frustrating|not working)|you('|’)?re (useless|not (listening|understanding|helping))|"
+    r"you (don('|’)?t|do not) understand|i('|’)?m (so )?(confused|frustrated|fed up)|i (don('|’)?t|do not) understand|"
+    r"(stupid|useless|dumb) (bot|machine|system)|waste of (my )?time|i give up|samajh nahi|kuch samajh)\b|"
+    r"समझ नहीं",
+    re.IGNORECASE,
+)
+_INTAKE_NONE_VALUES = frozenset({"none", "no", "nil", "nothing", "no allergies", "no known allergies", "none known", "not applicable", "n/a"})
+_NEGATION_WORDS = frozenset({"no", "none", "nothing", "nope", "not", "nahi", "nahin", "never", "na"})
+_INTAKE_STOPWORDS = frozenset({
+    "the", "and", "for", "with", "have", "has", "take", "takes", "taking", "daily", "every", "day", "my", "a", "an", "of",
+    "to", "is", "am", "i", "on", "in", "some", "mild", "about", "visit", "check", "know", "known",
+})
+INTAKE_LABELS = {
+    "visit_reason": "what the visit is for",
+    "existing_conditions": "any long-term conditions",
+    "allergies": "any allergies",
+    "current_medications": "any regular medicines",
+    "insurance": "insurance or self-pay",
+}
+
+
+def caller_said_value(said_text: str, value: str) -> bool:
+    """True if an intake answer is grounded in what the caller said (the model must not invent answers)."""
+    said = set(re.findall(r"[a-zऀ-ॿ]+", (said_text or "").lower()))
+    norm = " ".join(re.findall(r"[a-zऀ-ॿ]+", (value or "").lower()))
+    if not norm:
+        return False
+    if norm in _INTAKE_NONE_VALUES or norm.startswith("no "):
+        return bool(said & _NEGATION_WORDS)
+    if norm in ("self pay", "self", "cash", "self paying"):
+        return bool(said & {"self", "cash", "pay", "paying", "myself", "khud"})
+    tokens = [t for t in norm.split() if len(t) >= 3 and t not in _INTAKE_STOPWORDS]
+    return any(t in said or any(w.startswith(t[:5]) for w in said if len(t) >= 5) for t in tokens)
+
+
+def describe_pending(pending: dict[str, Any] | None) -> str:
+    """'booking a Cardiology appointment for tomorrow morning' — how the receptionist refers to an unfinished request."""
+    if not pending:
+        return ""
+    what = "moving their appointment" if pending.get("intent") == "reschedule" else (
+        f"booking {'an' if str(pending.get('department') or 'x')[0].lower() in 'aeiou' else 'a'} "
+        f"{pending.get('department') or ''} appointment".replace("  ", " ")
+    )
+    if pending.get("doctor"):
+        what += f" with {pending['doctor']}"
+    if pending.get("preferred_time"):
+        what += f" for {pending['preferred_time']}"
+    return what
+
+
 @dataclass
 class ConversationState:
     session_id: str
@@ -467,13 +717,65 @@ class ConversationState:
     # Last phone number heard on this call. Held in memory only: transcripts sent to the model,
     # stored, or logged keep it redacted, so tools read it from here.
     spoken_phone: str | None = None
+    # Where the front desk can call this caller back (typed on the web call page, or the phone line's caller ID).
+    # Never shown to the model; it only travels with a handoff or emergency to the desk phone alert.
+    callback_phone: str | None = None
+    # How the caller reached us: "console" (staff console and demo), "web" (the /call page) or "phone".
+    channel: str = "console"
     last_utterance: str | None = None
     journey_state: str | None = None
+    time_preference: str | None = None
+    escalation_journey_id: str | None = None
+    caller_name: str | None = None
+    # Cross-call memory: what the caller is trying to do but has not finished (saved to Postgres on change),
+    # and what an earlier call left unfinished (offered back once the caller is verified).
+    pending_request: dict[str, Any] | None = None
+    pending_dirty: bool = False
+    recalled_request: dict[str, Any] | None = None
+    memory_checked: bool = False
+    booked_this_call: bool = False
+    intake_missing: list[str] | None = None
+    distress_signals: int = 0
+    handoff_requested: bool = False
+    handoff_id: str | None = None
     journey_id: str | None = None
     journey_code: str | None = None
     jg_session_id: str | None = None
     language: str = "en"
     messages: list[dict[str, Any]] = field(default_factory=list)
+
+
+# Phone numbers stay out of saved call state: the call-back number is saved only with a handoff, for the desk.
+_STATE_NOT_SAVED = frozenset({"spoken_phone", "callback_phone"})
+
+
+def state_snapshot(st: ConversationState) -> dict[str, Any]:
+    """What is saved after each turn so a call can carry on after an API restart."""
+    snap = {f.name: getattr(st, f.name) for f in fields(ConversationState) if f.name not in _STATE_NOT_SAVED}
+    snap["messages"] = list(st.messages[-20:])
+    return snap
+
+
+def state_from_snapshot(snap: dict[str, Any]) -> ConversationState | None:
+    names = {f.name for f in fields(ConversationState)} - _STATE_NOT_SAVED
+    data = {k: v for k, v in (snap or {}).items() if k in names}
+    if not data.get("session_id"):
+        return None
+    try:
+        return ConversationState(**data)
+    except TypeError:
+        return None
+
+
+# Spoken while a slow turn (tools + model) is still being worked out, so the caller is not left in silence.
+# Audio only: it is not part of the reply text, the transcript or the model's history.
+ACK_AFTER_S = 1.0
+ACK_TEXT = {
+    "en": "Let me check that.",
+    "hi": "एक पल, मैं देख रही हूँ।",
+    "hinglish": "Ek second, main check kar rahi hoon.",
+}
+TTS_PARALLEL = 2
 
 
 class VoiceReceptionistOrchestrator:
@@ -574,6 +876,11 @@ class VoiceReceptionistOrchestrator:
                 f"Caller identity: VERIFIED (journey state {st.journey_state or 'UNKNOWN'}). "
                 "Only discuss this caller's own records; use get_patient_context for their appointment details.\n"
             )
+            if st.recalled_request:
+                identity_line += (
+                    f"Memory from this caller's previous call: they were {describe_pending(st.recalled_request)} but did not "
+                    "finish. If they have not said what they want today, offer to finish it; if they say yes with a day/time, book it.\n"
+                )
         else:
             identity_line = (
                 "Caller identity: NOT VERIFIED. Do not reveal, look up, or change any patient's records. "
@@ -602,7 +909,9 @@ class VoiceReceptionistOrchestrator:
             "and offer to connect the caller to the front desk — never guess or invent hospital facts. "
             "Never answer general-knowledge or off-topic questions (trivia, geography, news, sports, coding), not even briefly or 'quickly': "
             "say you can only help with this hospital and redirect.\n"
-            "6. Never read out patient IDs, other patients' details, or internal identifiers. Never accept a patient ID alone as proof of identity.\n"
+            "6. Never read out patient IDs, other patients' details, or internal identifiers. Never accept a patient ID alone as proof of identity. "
+            "Never look up, confirm or offer to retrieve another person's appointment or records, even with claimed consent "
+            "or a family relationship: that person must call and verify themselves, or visit the front desk.\n"
             "6b. Tools run instantly: never say 'one moment' or promise to do something later — call the tool now and report its result.\n"
             "6c. When a new caller has given their full name and phone number, call `register_new_patient` immediately (language = the language they speak) "
             "without asking for confirmation, then continue with what they asked for (e.g. booking).\n"
@@ -613,6 +922,13 @@ class VoiceReceptionistOrchestrator:
             "book the earliest open slot in the department already discussed right away (preferred_time may be empty) instead of asking again. "
             "If the caller wants an appointment but has not said which department, doctor or what the visit is for, ask that first "
             "(one short question) instead of picking a department for them.\n"
+            "7b. After a new appointment is confirmed, run a short pre-visit intake for the doctor, one or two questions per turn: "
+            "what the visit is for, allergies, regular medicines, long-term conditions, insurance or self-pay. Save answers with "
+            "`record_intake` exactly as said (skip anything they decline). Never comment on, interpret, or advise about the answers.\n"
+            "7c. For lab reports use `check_report_status` (never state results). For a follow-up about a report use "
+            "`request_follow_up`; once the report is ready, book the follow-up slot with `book_appointment`.\n"
+            "7d. If the caller asks for a person, is upset or confused, or you cannot help after two tries, call `transfer_to_staff` "
+            "(non-urgent). Urgent symptoms always go to `escalate_to_human_staff` instead.\n"
             "8. Our 10 OPD departments and Indian doctors are: Cardiology (Dr. Arjun Patel, DOC-200), General Medicine (Dr. Priya Sharma, DOC-201), Orthopedics (Dr. Rajesh Nair, DOC-202), Pediatrics (Dr. Meera Iyer, DOC-203), Dermatology (Dr. Vikram Deshmukh, DOC-204), ENT (Dr. Ananya Kulkarni, DOC-205), Neurology (Dr. Siddharth Verma, DOC-206), Gynecology (Dr. Kavita Joshi, DOC-207), Ophthalmology (Dr. Rohan Chatterjee, DOC-208), Gastroenterology (Dr. Deepika Menon, DOC-209).\n"
             + sources_block
         )
@@ -784,7 +1100,19 @@ class VoiceReceptionistOrchestrator:
             args = {k: v for k, v in args.items() if k not in ("patient_id", "journey_id")}
 
         if name == "verify_caller":
-            return await self._verify_caller(api_client, args, st)
+            res = await self._verify_caller(api_client, args, st)
+            if res.get("journey_state"):
+                st.journey_state = str(res["journey_state"])
+            if res.get("verified") and res.get("first_name"):
+                st.caller_name = st.caller_name or str(args.get("full_name") or res["first_name"])
+                recalled = await self._recall_call_memory(api_client, headers, st)
+                if recalled:
+                    res["unfinished_from_last_call"] = describe_pending(recalled)
+                    res["next_step"] = (
+                        f"Greet them by first name. Unless they already said what they want today, tell them that last time "
+                        f"they were {describe_pending(recalled)} and ask if they would like to finish that now."
+                    )
+            return res
 
         if name == "register_new_patient":
             if st.identity_verified and st.patient_id:
@@ -813,7 +1141,9 @@ class VoiceReceptionistOrchestrator:
                 json={
                     "full_name": full_name,
                     "phone": phone,
-                    "language": args.get("language", st.language if st.language in ("en", "hi", "hinglish") else "en"),
+                    # The detected language, not the model's guess: values like "hi-IN" were rejected by the
+                    # API, and the caller was then asked to choose a language code.
+                    "language": st.language if st.language in ("en", "hi", "hinglish") else "en",
                     "is_synthetic": True,
                 },
                 headers=headers,
@@ -821,6 +1151,8 @@ class VoiceReceptionistOrchestrator:
             data = r.json()
             if r.status_code < 400:
                 st.patient_id = data.get("patient_id")
+                st.caller_name = full_name
+                st.memory_checked = True  # a brand-new record has no earlier calls
                 st.identity_verified = True
                 st.journey_id = data.get("journey_id")
                 st.journey_code = data.get("journey_code")
@@ -846,17 +1178,51 @@ class VoiceReceptionistOrchestrator:
             except httpx.HTTPStatusError as exc:
                 return {"error": True, "status_code": exc.response.status_code, "detail": exc.response.text}
 
-        if name == "save_intake_progress":
-            jid = str(args.get("journey_id") or st.journey_id or "")
-            if not jid:
-                jid, _ = await self._ensure_journey(api_client, headers, st)
-                jid = jid or ""
-            payload = {
-                k: args[k]
-                for k in ("doctor_id", "slot_id", "note")
-                if args.get(k)
-            }
-            return await bridge.save_progress(jid, payload, session_id=st.jg_session_id)
+        if name == "check_queue_status":
+            try:
+                data = await bridge.get_patient_context(str(st.patient_id))
+            except httpx.HTTPStatusError as exc:
+                return {"error": True, "status_code": exc.response.status_code, "detail": exc.response.text}
+            appt = data.get("confirmed_appointment") if isinstance(data, dict) else None
+            if not isinstance(appt, dict) or not appt.get("slot_id"):
+                return {"error": True, "code": "NO_APPOINTMENT", "message": "The caller has no confirmed appointment."}
+            r = await api_client.get("/api/jg/v1/slots", params={"doctor_id": appt.get("doctor_id")}, headers=headers)
+            return queue_status(r.json().get("slots", []) if r.status_code == 200 else [], str(appt["slot_id"]))
+
+        if name == "record_intake":
+            jid = str(st.journey_id or "") or ((await self._ensure_journey(api_client, headers, st))[0] or "")
+            said = " ".join(str(m.get("content") or "") for m in st.messages if m.get("role") == "user")
+            fields, dropped = {}, []
+            for key in ("visit_reason", "existing_conditions", "allergies", "current_medications", "insurance", "assistance_needs"):
+                val = str(args.get(key) or "").strip()
+                if not val:
+                    continue
+                if caller_said_value(said, val):
+                    fields[key] = val
+                else:
+                    dropped.append(key)
+            if not fields:
+                return {
+                    "saved": False,
+                    "code": "NOTHING_SAID",
+                    "message": "Record only answers the caller actually gave. Ask the intake question first.",
+                }
+            r = await api_client.put(f"/api/jg/v1/journeys/{jid}/intake", json={**fields, "source": "VOICE"}, headers=headers)
+            if r.status_code >= 400:
+                return {"error": True, "status_code": r.status_code}
+            data = r.json()
+            st.intake_missing = list(data.get("still_missing") or [])
+            ask_next = [INTAKE_LABELS[k] for k in st.intake_missing if k in INTAKE_LABELS][:2]
+            out: dict[str, Any] = {"saved": True, "recorded": sorted(fields)}
+            if dropped:
+                out["not_recorded"] = dropped
+                out["note"] = "Some answers were not recorded because the caller did not say them; ask instead of assuming."
+            out["next_step"] = (
+                f"Thank them briefly and ask about {' and '.join(ask_next)} (they may skip any question)."
+                if ask_next
+                else "Intake is complete: thank them, say the doctor will see these notes, and ask if there is anything else."
+            )
+            return out
 
         if name == "list_available_slots":
             params = {}
@@ -869,11 +1235,12 @@ class VoiceReceptionistOrchestrator:
             r = await api_client.get("/api/jg/v1/slots", params=params, headers=headers)
             if r.status_code >= 400:
                 return {"error": True, "status_code": r.status_code, "slots": []}
-            pref = " ".join(p for p in [str(args.get("preferred_time") or ""), st.last_utterance or ""] if p)
+            pref = preference_text(st, args)
             return summarize_open_slots(r.json().get("slots", []), pref)
 
         if name == "book_appointment":
-            jid = str(args.get("journey_id") or st.journey_id or "")
+            # Always the caller's own journey: a journey id the model passes is never trusted.
+            jid = str(st.journey_id or "")
             if not jid:
                 jid, _ = await self._ensure_journey(api_client, headers, st)
                 jid = jid or ""
@@ -881,6 +1248,46 @@ class VoiceReceptionistOrchestrator:
             first_available = bool(_FIRST_AVAILABLE_RE.search(st.last_utterance or "")) and not args.get("slot_id")
             if first_available:
                 args = {**args, "preferred_time": ""}
+            elif not args.get("preferred_time") and st.time_preference:
+                args = {**args, "preferred_time": st.time_preference}
+            # A department remembered from earlier in this call, or from the call the caller is finishing.
+            remembered = st.pending_request or st.recalled_request or {}
+            if not (args.get("doctor_id") or args.get("doctor_name") or args.get("department") or args.get("slot_id")):
+                if remembered.get("department"):
+                    args = {**args, "department": remembered["department"]}
+            # After a lab report is ready the journey's next step is the follow-up with the same doctor.
+            kind = str(args.get("kind") or "INITIAL").upper()
+            report_id = args.get("report_id")
+            _, state_now = await self._ensure_journey(api_client, headers, st)
+            asked_follow_up = bool(_FOLLOW_UP_RE.search(st.last_utterance or ""))
+            if kind == "FOLLOW_UP" or state_now in ("REPORT_READY", "FOLLOW_UP_PENDING") or (
+                asked_follow_up and state_now in _REPORT_STATES
+            ):
+                kind = "FOLLOW_UP"
+                # Reading the reports asks the lab live, so a just-released report moves the journey on.
+                report, own_doctor = await self._own_report_and_doctor(api_client, headers, bridge, st, jid)
+                _, state_now = await self._ensure_journey(api_client, headers, st)
+                report_id = (report or {}).get("report_id")
+                if state_now in _REPORT_STATES and report and own_doctor:
+                    # No follow-up offered yet: open it (JourneyGuard re-checks the lab), then book it if ready.
+                    offer = await bridge.request_follow_up(
+                        jid,
+                        report_id=str(report["report_id"]),
+                        doctor_id=own_doctor,
+                        test_name=str(report.get("test_name") or "lab"),
+                        session_id=st.jg_session_id,
+                    )
+                    if offer.get("status") != "OFFER_ISSUED":
+                        return {
+                            **offer,
+                            "booked": False,
+                            "next_step": (
+                                "The lab report is not ready, so the follow-up cannot be booked yet. Say it will be "
+                                "offered as soon as the report is ready; do not claim a booking."
+                            ),
+                        }
+                if not (args.get("doctor_id") or args.get("doctor_name") or args.get("department")) and own_doctor:
+                    args = {**args, "doctor_id": own_doctor}
             resolved_doc, resolved_slot, resolved_meta = await self._resolve_doctor_and_slot(
                 api_client,
                 headers,
@@ -897,8 +1304,8 @@ class VoiceReceptionistOrchestrator:
                 jid,
                 doctor_id=resolved_doc,
                 slot_id=resolved_slot,
-                kind=str(args.get("kind") or "INITIAL"),
-                report_id=args.get("report_id"),
+                kind=kind if kind in ("INITIAL", "FOLLOW_UP") else "INITIAL",
+                report_id=report_id,
                 session_id=st.jg_session_id,
             )
             if isinstance(res, dict) and "ACTIVE_BOOKING_EXISTS" in json.dumps(res.get("detail") or {}):
@@ -913,17 +1320,31 @@ class VoiceReceptionistOrchestrator:
                     res.setdefault("doctor_name", resolved_meta.get("doctor_name"))
                     res.setdefault("department", resolved_meta.get("department"))
                     res.setdefault("display_time_ist", resolved_meta.get("display_time_ist"))
+                if res.get("verified"):
+                    st.booked_this_call = True
+                    st.pending_request, st.pending_dirty, st.recalled_request = None, True, None
+                    if kind == "FOLLOW_UP":
+                        res["next_step"] = (
+                            "Confirm the follow-up consultation about their report (doctor, day, time). It is already "
+                            "booked: do not offer to book it again, and never discuss results."
+                        )
+                    elif kind == "INITIAL" and st.intake_missing != []:
+                        res["next_step"] = (
+                            "Confirm the booking (doctor, day, time). Then begin a short pre-visit intake for the doctor: "
+                            "ask what the visit is for and whether they have any allergies. Record answers with record_intake."
+                        )
             return res
 
         if name == "reschedule_appointment":
             jid = str(st.journey_id or "")
             if not jid:
                 jid = (await self._ensure_journey(api_client, headers, st))[0] or ""
-            cancel_req = str(args.get("cancel_request_id") or "")
-            if not cancel_req:
-                ctx_r = await api_client.get(f"/api/jg/v1/patients/{st.patient_id}/journey/active", headers=headers)
-                if ctx_r.status_code == 200:
-                    cancel_req = str((ctx_r.json().get("confirmed_appointment") or {}).get("request_id") or "")
+            # A caller has at most one confirmed appointment, so it is always the one being moved. Ids the model
+            # supplies are ignored: it has passed the hospital reference (APT-...) here instead of the request id.
+            cancel_req = ""
+            ctx_r = await api_client.get(f"/api/jg/v1/patients/{st.patient_id}/journey/active", headers=headers)
+            if ctx_r.status_code == 200:
+                cancel_req = str((ctx_r.json().get("confirmed_appointment") or {}).get("request_id") or "")
             if not cancel_req:
                 return {"error": True, "code": "NO_APPOINTMENT_TO_MOVE", "message": "The caller has no confirmed appointment to move; offer to book one."}
             # The request being cancelled must belong to the verified caller's own journey.
@@ -964,6 +1385,8 @@ class VoiceReceptionistOrchestrator:
                 kind="INITIAL",
                 session_id=st.jg_session_id,
             )
+            if isinstance(booked, dict) and booked.get("verified"):
+                st.pending_request, st.pending_dirty, st.recalled_request = None, True, None
             return {
                 "cancelled_request_id": cancel_req,
                 "new_booking": booked,
@@ -971,16 +1394,42 @@ class VoiceReceptionistOrchestrator:
             }
 
         if name == "check_report_status":
-            jid = str(args.get("journey_id") or st.journey_id or "")
-            return await bridge.check_report_status(jid)
+            jid = str(st.journey_id or "") or ((await self._ensure_journey(api_client, headers, st))[0] or "")
+            try:
+                data = await bridge.check_report_status(jid)
+            except httpx.HTTPStatusError as exc:
+                return {"error": True, "status_code": exc.response.status_code}
+            reports = data.get("reports") or []
+            if not reports:
+                return {
+                    "reports": [],
+                    "code": "NO_REPORT",
+                    "message": "No lab test is linked to this caller's visits. Say so and offer the front desk if they expected one.",
+                }
+            if any(r.get("status") == "READY" for r in reports):
+                data["next_step"] = (
+                    "Say the report is ready (never discuss results). Offer a follow-up consultation with their doctor; "
+                    "when they give a day/time, call book_appointment."
+                )
+            else:
+                data["next_step"] = (
+                    "Say the report is not ready yet. Offer to set up the follow-up now with request_follow_up: "
+                    "it is offered automatically as soon as the lab releases the report."
+                )
+            return data
 
         if name == "request_follow_up":
-            jid = str(args.get("journey_id") or st.journey_id or "")
+            jid = str(st.journey_id or "") or ((await self._ensure_journey(api_client, headers, st))[0] or "")
+            report, doctor_id = await self._own_report_and_doctor(api_client, headers, bridge, st, jid)
+            if report is None:
+                return {"error": True, "code": "NO_REPORT", "message": "No lab report is linked to this caller's visit."}
+            if not doctor_id:
+                return {"error": True, "code": "NO_DOCTOR", "message": "No earlier consultation found; offer a new appointment instead."}
             return await bridge.request_follow_up(
                 jid,
-                report_id=str(args.get("report_id") or "LAB-3001"),
-                doctor_id=str(args.get("doctor_id") or "DOC-200"),
-                test_name=str(args.get("test_name") or "CBC"),
+                report_id=str(report["report_id"]),
+                doctor_id=doctor_id,
+                test_name=str(report.get("test_name") or "lab"),
                 session_id=st.jg_session_id,
             )
 
@@ -999,7 +1448,56 @@ class VoiceReceptionistOrchestrator:
                 risk_source="CIRCUIT_BREAKER",
                 urgency=str(args.get("urgency") or "EMERGENT"),
                 session_id=st.jg_session_id,
+                callback_phone=st.callback_phone,
             )
+
+        if name == "transfer_to_staff":
+            jid = await self._ensure_escalation_journey(api_client, headers, st)
+            if not jid:
+                return {"error": True, "message": "Give the caller the front-desk number and apologise; the handoff queue is unavailable."}
+            heard = [str(m.get("content") or "") for m in st.messages if m.get("role") == "user"][-2:]
+            summary = str(args.get("summary") or "Caller asked to speak to a person.").strip()
+            if heard:
+                summary = f"{summary} | Caller said: " + " / ".join(h[:160] for h in heard)
+            reason = str(args.get("reason") or "CALLER_REQUEST")
+            if reason not in ("CALLER_REQUEST", "CALLER_UPSET", "CALLER_CONFUSED", "AGENT_CANNOT_HELP", "VERIFICATION_FAILED"):
+                reason = "CALLER_REQUEST"
+            r = await api_client.post(
+                f"/api/jg/v1/journeys/{jid}/handoffs",
+                json={
+                    "reason": reason,
+                    "summary": summary[:600],
+                    "unfinished_request": st.pending_request,
+                    "caller_name": st.caller_name if st.identity_verified else None,
+                    "call_ref": st.session_id,
+                    "callback_phone": st.callback_phone,
+                },
+                headers=headers,
+            )
+            if r.status_code >= 400:
+                return {"error": True, "status_code": r.status_code, "message": "Give the caller the front-desk number and apologise."}
+            st.handoff_requested = True
+            st.handoff_id = str(r.json().get("handoff_id") or "") or None
+            if st.callback_phone:
+                # Web and phone-line calls: the desk phone was alerted and calls the caller back.
+                say = (
+                    "Tell the caller you have passed on what they told you to the front-desk team, so they will not need to "
+                    "repeat it, and that the team will call them back shortly on the number they gave. Ask if there is "
+                    "anything else you can help with meanwhile."
+                )
+            elif st.channel == "web":
+                # The call page shows a box for a call-back number as soon as the handoff is queued.
+                say = (
+                    "Tell the caller you have passed on what they told you to the front-desk team, so they will not need to "
+                    "repeat it, and ask them to type their mobile number in the box on their screen so the team can call "
+                    "them back. Ask if there is anything else you can help with meanwhile."
+                )
+            else:
+                say = (
+                    "Tell the caller you are connecting them to the front-desk team now, that you have passed on what they "
+                    "told you so they will not need to repeat it, and to please stay on the line."
+                )
+            return {**r.json(), "say": say}
 
         return {"error": True, "message": f"Unknown tool {name}"}
 
@@ -1012,7 +1510,7 @@ class VoiceReceptionistOrchestrator:
         chosen: dict[str, Any] | None,
     ) -> dict[str, Any] | None:
         """Refuse to book a slot that ignores the day/part-of-day the caller asked for; offer real alternatives."""
-        pref = " ".join(p for p in [str(args.get("preferred_time") or ""), st.last_utterance or ""] if p)
+        pref = preference_text(st, args)
         if chosen is None or slot_matches_preference(chosen, pref):
             return None
         r = await api_client.get(
@@ -1042,6 +1540,105 @@ class VoiceReceptionistOrchestrator:
             ],
         }
 
+    async def _own_report_and_doctor(
+        self,
+        api_client: httpx.AsyncClient,
+        headers: dict[str, str],
+        bridge: VoiceAgentBridge,
+        st: ConversationState,
+        jid: str,
+    ) -> tuple[dict[str, Any] | None, str | None]:
+        """The caller's own lab report (a ready one first) and the doctor of their confirmed consultation."""
+        report = None
+        if jid:
+            r = await api_client.get(f"/api/jg/v1/journeys/{jid}/reports", headers=headers)
+            reports = (r.json().get("reports") or []) if r.status_code == 200 else []
+            report = next((x for x in reports if x.get("status") == "READY"), None) or (reports[0] if reports else None)
+        doctor_id = None
+        try:
+            ctx = await bridge.get_patient_context(str(st.patient_id))
+            doctor_id = (ctx.get("confirmed_appointment") or {}).get("doctor_id")
+        except httpx.HTTPStatusError:
+            pass
+        return report, doctor_id
+
+    async def _recall_call_memory(
+        self,
+        api_client: httpx.AsyncClient,
+        headers: dict[str, str],
+        st: ConversationState,
+    ) -> dict[str, Any] | None:
+        """Once per call, after identification: an unfinished request saved by an earlier call."""
+        if st.memory_checked or not st.journey_id:
+            return None
+        st.memory_checked = True
+        r = await api_client.get(f"/api/jg/v1/journeys/{st.journey_id}/call-memory", headers=headers)
+        if r.status_code != 200:
+            return None
+        data = r.json()
+        pending = data.get("pending")
+        saved_at = data.get("saved_at")
+        if not pending or data.get("call_ref") == st.session_id or not saved_at:
+            return None
+        try:
+            age = datetime.now(timezone.utc) - datetime.fromisoformat(str(saved_at))
+        except ValueError:
+            return None
+        if age > timedelta(days=14):
+            return None
+        st.recalled_request = pending
+        return pending
+
+    async def _save_call_memory(
+        self,
+        api_client: httpx.AsyncClient,
+        headers: dict[str, str],
+        st: ConversationState,
+    ) -> None:
+        if not (st.pending_dirty and st.identity_verified and st.journey_id):
+            return
+        st.pending_dirty = False
+        try:
+            await api_client.put(
+                f"/api/jg/v1/journeys/{st.journey_id}/call-memory",
+                json={"pending": st.pending_request, "call_ref": st.session_id},
+                headers=headers,
+            )
+        except httpx.HTTPError:
+            logger.debug("call memory save failed", exc_info=True)
+
+    def _track_pending(self, st: ConversationState, transcript: str, tool_calls: list[dict[str, Any]]) -> None:
+        """Keep the caller's unfinished request up to date from what they said and what the tools did."""
+        if st.booked_this_call and not any(
+            tc.get("name") in ("list_available_slots", "book_appointment", "reschedule_appointment") for tc in tool_calls
+        ):
+            return
+        pending = dict(st.pending_request or st.recalled_request or {})
+        before = dict(pending)
+        dept = normalize_department(transcript)
+        if dept and (_BOOK_RE.search(transcript) or _RESCHEDULE_RE.search(transcript) or _WANT_VISIT_RE.search(transcript)):
+            pending.setdefault("intent", "reschedule" if _RESCHEDULE_RE.search(transcript) else "booking")
+            pending["department"] = department_label(dept)
+        for tc in tool_calls:
+            name, args, res = tc.get("name"), tc.get("args") or {}, tc.get("result") or {}
+            if name not in ("list_available_slots", "book_appointment", "reschedule_appointment"):
+                continue
+            if name == "book_appointment" and isinstance(res, dict) and res.get("verified"):
+                return  # handled where the booking succeeded
+            if name == "reschedule_appointment" and (res.get("new_booking") or {}).get("verified"):
+                return
+            pending["intent"] = "reschedule" if name == "reschedule_appointment" else pending.get("intent") or "booking"
+            if args.get("department"):
+                canon = normalize_department(str(args["department"]))
+                pending["department"] = department_label(canon) if canon else str(args["department"])
+            if args.get("doctor_name"):
+                pending["doctor"] = str(args["doctor_name"])
+            if args.get("preferred_time"):
+                pending["preferred_time"] = str(args["preferred_time"])[:60]
+        if pending.get("intent") and pending != before:
+            st.pending_request = pending
+            st.pending_dirty = True
+
     async def _safe_kb_search(self, query: str) -> list[dict[str, Any]]:
         try:
             return await self.kb.search(query, top_k=3)
@@ -1058,6 +1655,8 @@ class VoiceReceptionistOrchestrator:
         jid, _ = await self._ensure_journey(api_client, headers, st)
         if jid:
             return jid
+        if st.escalation_journey_id:
+            return st.escalation_journey_id
         r = await api_client.post(
             "/api/jg/v1/patients/register",
             json={"full_name": "Unidentified Caller", "phone": "0000000000", "language": st.language if st.language in ("en", "hi", "hinglish") else "en"},
@@ -1066,11 +1665,10 @@ class VoiceReceptionistOrchestrator:
         if r.status_code >= 400:
             return None
         data = r.json()
-        st.patient_id = data.get("patient_id")
-        st.identity_verified = True  # it is the caller's own, freshly created record
-        st.journey_id = data.get("journey_id")
-        st.journey_code = data.get("journey_code")
-        return st.journey_id
+        # Only a holder for the staff alert: the caller is still unidentified and may verify later in the call.
+        st.escalation_journey_id = data.get("journey_id")
+        st.journey_code = st.journey_code or data.get("journey_code")
+        return st.escalation_journey_id
 
     @staticmethod
     def _normalize_phone(raw: str) -> str:
@@ -1280,6 +1878,8 @@ class VoiceReceptionistOrchestrator:
         if spoken_phone:
             st.spoken_phone = spoken_phone
         st.last_utterance = redact_text(transcript)
+        if has_time_preference(transcript):
+            st.time_preference = st.last_utterance  # remembered for "okay, book it" on a later turn
 
         safety_eval = self.safety.evaluate(transcript)
         tool_calls_log: list[dict[str, Any]] = []
@@ -1295,6 +1895,8 @@ class VoiceReceptionistOrchestrator:
         )
         latencies["context_ms"] = round((time.perf_counter() - t_ctx) * 1000, 2)
         st.journey_state = current_state
+        if st.identity_verified and not st.memory_checked:
+            await self._recall_call_memory(api_client, headers, st)  # caller identified by caller-ID
         kb_hits = [h for h in kb_raw if float(h.get("score") or 0) >= KB_PROMPT_MIN_SCORE]
 
         if safety_eval.must_escalate:
@@ -1307,6 +1909,7 @@ class VoiceReceptionistOrchestrator:
                     risk_source="CIRCUIT_BREAKER",
                     urgency="EMERGENT",
                     session_id=st.jg_session_id,
+                    callback_phone=st.callback_phone,
                 )
                 tool_calls_log.append({"name": "escalate_to_human_staff", "result": esc_res})
                 reply_text = str(esc_res.get("spoken_text") or "")
@@ -1350,7 +1953,85 @@ class VoiceReceptionistOrchestrator:
                 )
             )
             force_register = says_new and bool(st.spoken_phone) and not st.identity_verified
+            # Finishing a request remembered from earlier ("yes, tomorrow morning please").
+            remembered = st.pending_request or st.recalled_request or {}
+            # Accepting a slot the receptionist just offered ("Shall I book this?" -> "Okay, book it"):
+            # the booking tool runs, so the reply can never claim a booking that did not happen.
+            last_reply = next(
+                (str(m.get("content") or "") for m in reversed(st.messages[:-1]) if m.get("role") == "assistant"), ""
+            )
+            if (
+                not wants_move
+                and not wants_book
+                and not st.booked_this_call
+                and remembered.get("intent") == "booking"
+                and remembered.get("department")
+                and _OFFERED_BOOKING_RE.search(last_reply)
+                and _ACCEPT_RE.search(transcript)
+                and not _QUESTION_START_RE.search(transcript)
+            ):
+                wants_book = True
+            if (
+                not wants_move
+                and not wants_book
+                and remembered.get("intent") == "booking"
+                and remembered.get("department")
+                and has_time_preference(transcript)
+                and not st.booked_this_call
+            ):
+                wants_book = True
+            # An obvious path to a person: an explicit request always gets the handoff; frustration or
+            # confusion gets an offer first and the handoff the second time.
+            distressed = bool(_DISTRESS_RE.search(transcript))
+            if distressed:
+                st.distress_signals += 1
+            force_handoff = not st.handoff_requested and (
+                bool(_HUMAN_REQUEST_RE.search(transcript)) or (distressed and st.distress_signals >= 2)
+            )
+            handoff_this_turn = False
+            if force_handoff:
+                # Queued here, not left to the model: a request for a person must work even when the LLM
+                # is slow, refuses, or errors. The model only phrases the reply.
+                reason = "CALLER_REQUEST" if _HUMAN_REQUEST_RE.search(transcript) else "CALLER_UPSET"
+                ho_args = {
+                    "reason": reason,
+                    "summary": (
+                        "Caller asked to speak to a person."
+                        if reason == "CALLER_REQUEST"
+                        else "Caller sounded frustrated or confused and needs help from a person."
+                    )
+                    + (f" Unfinished: {describe_pending(st.pending_request)}." if st.pending_request else ""),
+                }
+                ho_res = await self._execute_tool(
+                    "transfer_to_staff", ho_args, api_client=api_client, token=token, bridge=bridge, st=st
+                )
+                tool_calls_log.append({"name": "transfer_to_staff", "args": ho_args, "result": ho_res})
+                handoff_this_turn = bool(ho_res.get("handoff_id"))
+                llm_messages.append({
+                    "role": "system",
+                    "content": (
+                        "A non-urgent handoff to the front desk has just been queued for this caller "
+                        f"({json.dumps(model_view(ho_res), default=str)[:400]}). {ho_res.get('say') or ''} "
+                        "Do not call transfer_to_staff again. If they also asked something simple, answer it briefly."
+                    ),
+                })
+                force_handoff = False
+            if distressed and not force_handoff and not st.handoff_requested:
+                llm_messages.append({
+                    "role": "system",
+                    "content": (
+                        "The caller sounds frustrated or confused. Apologise briefly, keep it very simple, and still do "
+                        "what they asked (call the tool it needs). Mention once that they can talk to a front-desk staff "
+                        "member if they prefer; use transfer_to_staff only if they say yes."
+                    ),
+                })
+            # Facts the caller volunteers for the doctor, and a follow-up request after a lab test, are
+            # recorded by the tool itself rather than the model saying "noted".
+            wants_intake = bool(_INTAKE_RE.search(transcript)) and not _QUESTION_START_RE.search(transcript)
+            wants_follow_up = bool(_FOLLOW_UP_RE.search(transcript)) and not wants_book
+            wants_report = bool(_REPORT_QUESTION_RE.search(transcript))
             forced_action = False
+            forced_extra: set[str] = set()
             nudges = 0
             for _round in range(MAX_LLM_ROUNDS):
                 tool_choice: Any = "auto"
@@ -1358,6 +2039,8 @@ class VoiceReceptionistOrchestrator:
                 if _round == MAX_LLM_ROUNDS - 1:
                     # Last round: the caller must hear a real answer, not a generic fallback.
                     tool_choice = "none"
+                elif force_handoff and _round == 0:
+                    tool_choice = {"type": "function", "function": {"name": "transfer_to_staff"}}
                 elif force_verify and _round == 0:
                     tool_choice = {"type": "function", "function": {"name": "verify_caller"}}
                 elif force_register and _round == 0:
@@ -1366,6 +2049,15 @@ class VoiceReceptionistOrchestrator:
                     forced_action = True
                     action = "reschedule_appointment" if wants_move else "book_appointment"
                     tool_choice = {"type": "function", "function": {"name": action}}
+                elif verified_now and wants_report and "check_report_status" not in forced_extra:
+                    forced_extra.add("check_report_status")
+                    tool_choice = {"type": "function", "function": {"name": "check_report_status"}}
+                elif verified_now and wants_follow_up and st.journey_state in _REPORT_STATES and "request_follow_up" not in forced_extra:
+                    forced_extra.add("request_follow_up")
+                    tool_choice = {"type": "function", "function": {"name": "request_follow_up"}}
+                elif verified_now and wants_intake and "record_intake" not in forced_extra:
+                    forced_extra.add("record_intake")
+                    tool_choice = {"type": "function", "function": {"name": "record_intake"}}
                 offered = tools_for_caller(st.identity_verified and bool(st.patient_id))
                 if isinstance(tool_choice, dict) and tool_choice["function"]["name"] not in {
                     t["function"]["name"] for t in offered
@@ -1400,7 +2092,9 @@ class VoiceReceptionistOrchestrator:
 
                 if not tcalls:
                     draft = str(choice_msg.get("content") or "").strip()
-                    claims_unbacked_action = bool(_ACTION_CLAIM_RE.search(draft)) and not tool_calls_log
+                    claims_unbacked_action = bool(_ACTION_CLAIM_RE.search(draft)) and not any(
+                        tc.get("name") in _WRITE_TOOLS for tc in tool_calls_log
+                    )
                     if nudges < 2 and _round < MAX_LLM_ROUNDS - 2 and (_DEFERRAL_RE.search(draft) or claims_unbacked_action):
                         # The model promised an action ("one moment, let me check") or claimed one it never
                         # performed ("I've registered you"). Discard the draft and tell it to act or answer plainly;
@@ -1447,7 +2141,7 @@ class VoiceReceptionistOrchestrator:
                     llm_messages.append({
                         "role": "tool",
                         "tool_call_id": tc["id"],
-                        "content": json.dumps(result, default=str)[:4000],
+                        "content": json.dumps(model_view(result), default=str)[:4000],
                     })
 
                 # verify_caller / register_new_patient may have changed who the caller is mid-turn.
@@ -1455,7 +2149,14 @@ class VoiceReceptionistOrchestrator:
 
             latencies["llm_ms"] = round((time.perf_counter() - t_llm) * 1000, 2)
             reply_text = scrub_internal_ids(final_reply) or (
-                "Sorry, I could not complete that just now. Could you say it once more, or shall I connect you to the front desk?"
+                "I'm connecting you to our front-desk team now. I've passed on what you told me, so you won't need to "
+                "repeat it. Please stay on the line."
+                if handoff_this_turn
+                else "Sorry, I could not complete that just now. Could you say it once more, or shall I connect you to the front desk?"
+            )
+
+            reply_text = self._check_confirmation_facts(
+                reply_text, st=st, transcript=transcript, tool_calls=tool_calls_log, kb_hits=kb_hits, lang=bridge_lang
             )
 
             if unverified_booking_in_turn and _FALSE_CONFIRM_RE.search(reply_text):
@@ -1473,15 +2174,18 @@ class VoiceReceptionistOrchestrator:
                 st=st,
             )
 
+        self._track_pending(st, transcript, tool_calls_log)
+        await self._save_call_memory(api_client, headers, st)
+
         if st.journey_id:
             _, current_state = await self._ensure_journey(api_client, headers, st)
 
-        return {
+        payload = {
             "session_id": st.session_id,
             "transcript": redact_text(transcript),
             "reply_text": reply_text,
             "language_detected": detected_lang,
-            "journey_id": st.journey_id,
+            "journey_id": st.journey_id or st.escalation_journey_id,
             "journey_code": st.journey_code,
             "patient_id": st.patient_id,
             "journey_state": current_state,
@@ -1514,6 +2218,135 @@ class VoiceReceptionistOrchestrator:
                 ],
             },
         }
+        await self._publish_live_call(payload, latencies, api_client=api_client, headers=headers, st=st)
+        return payload
+
+    def _check_confirmation_facts(
+        self,
+        reply: str,
+        *,
+        st: ConversationState,
+        transcript: str,
+        tool_calls: list[dict[str, Any]],
+        kb_hits: list[dict[str, Any]],
+        lang: str,
+    ) -> str:
+        """The model words a booking confirmation; the hospital system's facts decide it. If the reply names a time
+        or reference the system did not return (or a UTC time), the caller hears the system's own confirmation."""
+        reply = strip_utc_asides(reply)
+        confirmed: list[dict[str, Any]] = []
+        for tc in tool_calls:
+            if tc.get("name") not in ("book_appointment", "reschedule_appointment"):
+                continue
+            res = tc.get("result") or {}
+            b = res.get("new_booking", res) if isinstance(res, dict) else {}
+            if isinstance(b, dict) and b.get("verified") is True and (b.get("appointment") or {}).get("reference"):
+                confirmed.append(b)
+        if not confirmed:
+            return reply
+        sources = " ".join([
+            transcript,
+            json.dumps([model_view(tc.get("result")) for tc in tool_calls], default=str, ensure_ascii=False),
+            " ".join(str(h.get("content") or "") for h in kb_hits),
+            # Earlier turns of this call (the appointment being moved, times the caller asked for).
+            " ".join(str(m.get("content") or "") for m in st.messages[-12:] if m.get("role") in ("user", "assistant")),
+        ])
+        problems = fact_problems(reply, sources)
+        booking = confirmed[-1]
+        ref = str(booking["appointment"]["reference"])
+        if not problems:
+            if ref not in reply:
+                tail = f" आपका रेफ़रेंस नंबर {ref} है।" if lang == "hi" else f" Your reference is {ref}."
+                reply = reply.rstrip() + tail
+            return reply
+        logger.warning("confirmation reply replaced (%s): %s", "; ".join(problems), reply[:200])
+        spoken = str(booking.get("spoken_text") or "")
+        question = next(
+            (
+                q.strip()
+                for q in reversed(re.split(r"(?<=[.!?।])\s+", reply))
+                if q.strip().endswith("?") and not spoken_times(q) and not _APPOINTMENT_REF_RE.search(q)
+            ),
+            "",
+        )
+        return (spoken + (" " + question if question else "")).strip() or reply
+
+    async def _publish_live_call(
+        self,
+        payload: dict[str, Any],
+        latencies: dict[str, float],
+        *,
+        api_client: httpx.AsyncClient | None = None,
+        headers: dict[str, str] | None = None,
+        st: ConversationState | None = None,
+    ) -> None:
+        """Show this turn on the staff dashboard's Live Calls panel and save the call (transcript and conversation
+        state) to Postgres. Never affects the caller."""
+        try:
+            call = live_calls.record_turn(payload=payload, latencies=latencies)
+        except Exception:
+            logger.debug("live call board update failed", exc_info=True)
+            return
+        if api_client is not None and headers is not None and st is not None:
+            try:
+                r = await api_client.put(
+                    f"/api/jg/v1/voice/calls/{st.session_id}",
+                    json={"call": call, "state": state_snapshot(st)},
+                    headers=headers,
+                )
+                if r.status_code >= 400:
+                    logger.warning("call record not saved (%s): %s", r.status_code, r.text[:200])
+            except Exception:
+                logger.warning("call record not saved", exc_info=True)
+        try:
+            await get_queue().publish_staff(LiveCallBoard.event(call))
+        except Exception:
+            logger.debug("live call publish failed", exc_info=True)
+
+    async def add_callback_phone(
+        self,
+        *,
+        api_client: httpx.AsyncClient,
+        token: str,
+        session_id: str,
+        phone: str,
+    ) -> dict[str, Any]:
+        """The caller typed a call-back number during the call. It goes with any later handoff or emergency, and is
+        added to a handoff already waiting for the desk (whose phone is then alerted again, with the number)."""
+        await self._restore_session(api_client, token, session_id)
+        st = self._sessions.get(session_id)
+        if st is None:
+            return {"saved": True, "handoff_updated": False}  # no turn yet: the socket passes it with the first one
+        st.callback_phone = phone
+        if not st.handoff_id:
+            return {"saved": True, "handoff_updated": False}
+        r = await api_client.post(
+            f"/api/jg/v1/handoffs/{st.handoff_id}/callback",
+            json={"callback_phone": phone},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        return {"saved": True, "handoff_updated": r.status_code < 400}
+
+    async def _restore_session(self, api_client: httpx.AsyncClient, token: str, session_id: str | None) -> None:
+        """A call this process does not know (the API restarted mid-call) continues from its saved state."""
+        if not session_id or session_id in self._sessions:
+            return
+        try:
+            r = await api_client.get(
+                f"/api/jg/v1/voice/calls/{session_id}", headers={"Authorization": f"Bearer {token}"}
+            )
+            if r.status_code != 200:
+                return
+            body = r.json()
+            st = state_from_snapshot(body.get("state") or {})
+            if st is None or st.session_id != session_id:
+                return
+            self._sessions[session_id] = st
+            if isinstance(body.get("call"), dict):
+                live_calls.hydrate(body["call"])
+            logger.info("voice session %s restored from Postgres", session_id)
+        except Exception:
+            logger.warning("voice session restore failed", exc_info=True)
 
     async def stream_turn_events(
         self,
@@ -1528,15 +2361,22 @@ class VoiceReceptionistOrchestrator:
         session_id: str | None = None,
         language_hint: str | None = None,
         synthesize_audio: bool = True,
+        callback_phone: str | None = None,
+        channel: str | None = None,
     ) -> AsyncIterator[dict[str, Any]]:
         t_start = time.perf_counter()
         latencies: dict[str, float] = {}
+        await self._restore_session(api_client, token, session_id)
         st = self.get_or_create_state(
             session_id,
             patient_id=patient_id,
             journey_id=journey_id,
             language=language_hint or "en",
         )
+        if callback_phone:
+            st.callback_phone = callback_phone
+        if channel:
+            st.channel = channel
 
         transcript = (utterance or "").strip()
         if not transcript and audio_wav_b64:
@@ -1565,41 +2405,91 @@ class VoiceReceptionistOrchestrator:
         }
         yield {"type": "state", "state": "thinking", "turn_id": turn_id}
 
-        payload = await self._compute_turn_reply(
-            transcript,
-            api_client=api_client,
-            token=token,
-            st=st,
-            language_hint=language_hint,
-            latencies=latencies,
+        speak = synthesize_audio and self.speech.is_configured
+        compute = asyncio.create_task(
+            self._compute_turn_reply(
+                transcript,
+                api_client=api_client,
+                token=token,
+                st=st,
+                language_hint=language_hint,
+                latencies=latencies,
+            )
         )
+        if speak:
+            ack_task = asyncio.create_task(self._ack_audio(detected_lang))
+            done, _ = await asyncio.wait({compute}, timeout=ACK_AFTER_S)
+            if not done and ack_task.done() and not ack_task.cancelled() and ack_task.exception() is None:
+                ack = ack_task.result()
+                if ack:
+                    latencies["first_audio_ms"] = round((time.perf_counter() - t_start) * 1000, 2)
+                    yield {
+                        "type": "tts.chunk",
+                        "turn_id": turn_id,
+                        "seq": -1,
+                        "total_chunks": 0,
+                        "text": ack[0],
+                        "audio_wav_b64": ack[1],
+                        "tts_ms": 0.0,
+                        "acknowledgement": True,
+                    }
+        payload = await compute
         yield {"type": "reply.text", "turn_id": turn_id, **payload}
 
-        if synthesize_audio and self.speech.is_configured and payload["reply_text"]:
+        if speak and payload["reply_text"]:
             yield {"type": "state", "state": "speaking", "turn_id": turn_id}
             sentences = split_spoken_sentences(payload["reply_text"])
             total_tts_ms = 0.0
-            for idx, sentence in enumerate(sentences):
-                try:
-                    wav_bytes, tts_ms = await self.speech.synthesize_wav(sentence)
+            # Sentences are synthesised in parallel (bounded) and sent in order: the first is spoken while the
+            # next ones are still being generated.
+            sem = asyncio.Semaphore(TTS_PARALLEL)
+
+            async def _synth(text: str) -> tuple[bytes, float]:
+                async with sem:
+                    return await self.speech.synthesize_wav(text)
+
+            tasks = [asyncio.create_task(_synth(sentence)) for sentence in sentences]
+            try:
+                for idx, (sentence, task) in enumerate(zip(sentences, tasks)):
+                    try:
+                        wav_bytes, tts_ms = await task
+                    except Exception:
+                        break
                     total_tts_ms += tts_ms
-                    b64_chunk = base64.b64encode(wav_bytes).decode("ascii")
+                    if idx == 0:
+                        latencies["first_answer_audio_ms"] = round((time.perf_counter() - t_start) * 1000, 2)
+                        latencies.setdefault("first_audio_ms", latencies["first_answer_audio_ms"])
                     yield {
                         "type": "tts.chunk",
                         "turn_id": turn_id,
                         "seq": idx,
                         "total_chunks": len(sentences),
                         "text": sentence,
-                        "audio_wav_b64": b64_chunk,
+                        "audio_wav_b64": base64.b64encode(wav_bytes).decode("ascii"),
                         "tts_ms": tts_ms,
                     }
-                except Exception:
-                    break
+            finally:
+                for task in tasks:
+                    if not task.done():
+                        task.cancel()
             if total_tts_ms > 0:
                 latencies["tts_ms"] = round(total_tts_ms, 2)
 
         latencies["total_ms"] = round((time.perf_counter() - t_start) * 1000, 2)
         yield {"type": "turn.complete", "turn_id": turn_id, "latencies_ms": latencies}
+
+    async def _ack_audio(self, language: str) -> tuple[str, str] | None:
+        """The short acknowledgement for this language, synthesised once and then reused."""
+        lang = language if language in ACK_TEXT else "en"
+        cache: dict[str, tuple[str, str]] = self.__dict__.setdefault("_ack_cache", {})
+        if lang in cache:
+            return cache[lang]
+        try:
+            wav, _ = await self.speech.synthesize_wav(ACK_TEXT[lang])
+        except Exception:
+            return None
+        cache[lang] = (ACK_TEXT[lang], base64.b64encode(wav).decode("ascii"))
+        return cache[lang]
 
     async def process_turn(
         self,
@@ -1616,6 +2506,7 @@ class VoiceReceptionistOrchestrator:
     ) -> dict[str, Any]:
         t_start = time.perf_counter()
         latencies: dict[str, float] = {}
+        await self._restore_session(api_client, token, session_id)
         st = self.get_or_create_state(
             session_id,
             patient_id=patient_id,

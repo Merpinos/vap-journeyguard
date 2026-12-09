@@ -357,6 +357,7 @@ export interface PatientDbRecord {
     data: Record<string, unknown>;
     created_at: string;
   }>;
+  intake?: PatientIntake | null;
   lab_reports: Array<{
     report_id?: string;
     link_id?: string;
@@ -375,4 +376,64 @@ export interface PatientDbRecord {
     created_at: string;
   }>;
   storage_tables: Record<string, string>;
+}
+
+export interface LiveCallTurn {
+  at: string;
+  caller: string;
+  reply: string;
+  tools: Array<{ name: string; outcome: string }>;
+  sources: string[];
+  safety: string | null;
+  latency_ms: number;
+}
+
+export interface LiveCall {
+  session_id: string;
+  status: "ACTIVE" | "ENDED";
+  started_at: string;
+  last_activity_at: string;
+  caller_name: string | null;
+  identity_verified: boolean;
+  language: string | null;
+  intent: string | null;
+  journey_id: string | null;
+  journey_code: string | null;
+  journey_state: string | null;
+  extracted: {
+    department?: string;
+    doctor?: string;
+    preferred_time?: string;
+    appointment?: string;
+    recalled?: string;
+    intake?: Record<string, string>;
+  };
+  escalation: { reason: string; at: string; source: "safety_rule" | "agent" } | null;
+  handoff?: { reason: string; summary: string; at: string; handoff_id: string } | null;
+  turn_count: number;
+  turns: LiveCallTurn[];
+  notifications: Array<{ channel: string; to: string; text: string; at: string; status: string }>;
+}
+
+export interface StaffHandoff {
+  handoff_id: string;
+  journey_id: string;
+  journey_code: string;
+  caller_name: string | null;
+  reason: "CALLER_REQUEST" | "CALLER_UPSET" | "CALLER_CONFUSED" | "AGENT_CANNOT_HELP" | "VERIFICATION_FAILED";
+  summary: string | null;
+  unfinished_request: Record<string, string> | null;
+  /** Where the desk calls the caller back: typed on the web call page, the phone line's caller ID, or on file. */
+  callback_phone: string | null;
+  /** Whether the desk phone (ntfy push) was alerted about this caller. */
+  desk_alert: { status: "SENT" | "FAILED"; at: string } | null;
+  status: string;
+  requested_at: string;
+  waiting_s: number;
+}
+
+export interface PatientIntake {
+  fields: Partial<Record<"visit_reason" | "existing_conditions" | "allergies" | "current_medications" | "insurance" | "assistance_needs", string>>;
+  source: string | null;
+  updated_at: string;
 }

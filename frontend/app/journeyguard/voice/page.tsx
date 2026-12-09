@@ -22,6 +22,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import { StatusChip } from "@/components/ui/StatusChip";
+import { INTAKE_LABELS } from "@/components/staff/LiveCallsPanel";
 import { TruthBadge } from "@/components/ui/TruthBadge";
 import { VoiceWaveformBars, type WaveformMode } from "@/components/voice/VoiceWaveformBars";
 import { ensureDemoToken, jgApi, WS_BASE } from "@/lib/api";
@@ -56,34 +57,154 @@ interface TranscriptTurn {
   audioB64?: string | null;
 }
 
-const DEMO_JOURNEY_PRESETS = [
+type DemoHint = "en" | "hi" | "hinglish";
+
+interface DemoStep {
+  label: string;
+  hint: DemoHint;
+  utterance: (ctx: { phone: string }) => string;
+  /** Start a brand-new, unidentified call before sending this step. */
+  fresh?: boolean;
+  /** Not a caller turn: a hospital-side event, e.g. the lab releasing a report. */
+  action?: "release_lab_report";
+}
+
+/** Returning demo patient created by backend/scripts/prepare_demo.py (booked cardiology appointment). */
+const DEMO_RETURNING_PATIENT = { name: "Kabir Mehta", phone: "98123 45678" };
+/** Post-visit demo patient (prepare_demo.py): visit completed, CBC report pending at the lab. */
+const DEMO_FOLLOW_UP_PATIENT = { name: "Anita Desai", phone: "98111 22233", reportId: "LAB-DEMO-4001" };
+
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+/** A spoken day at least `minDays` ahead that is not a Sunday (the OPD is closed on Sundays). */
+function opdDayPhrase(minDays: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + minDays);
+  if (d.getDay() === 0) d.setDate(d.getDate() + 1);
+  const diff = Math.round((d.getTime() - Date.now()) / 86_400_000);
+  if (diff <= 1 && minDays === 1) return "tomorrow";
+  return WEEKDAYS[d.getDay()];
+}
+
+const DEMO_JOURNEYS: Array<{ title: string; steps: DemoStep[] }> = [
   {
-    label: "1. New Patient + Cardiology Booking",
-    hint: "en" as const,
-    utterance:
-      "Hi, my name is Priya Nair. I am a new patient and want to book a cardiology slot with Dr. Patel.",
+    title: "Journey 1 · New patient: registration, call-back memory, booking, intake",
+    steps: [
+      {
+        label: "1. Call as a new patient",
+        hint: "en",
+        fresh: true,
+        utterance: ({ phone }) =>
+          `Hi, I'm new here. My name is Neha Gupta and my number is ${phone}. I'd like to see a cardiologist.`,
+      },
+      {
+        label: "2. Hang up, call back",
+        hint: "en",
+        fresh: true,
+        utterance: ({ phone }) => `Hello, it's Neha Gupta again, my number is ${phone}.`,
+      },
+      {
+        label: "3. Finish the booking",
+        hint: "en",
+        utterance: () => `Yes please, ${opdDayPhrase(1)} morning.`,
+      },
+      {
+        label: "4. Pre-visit intake",
+        hint: "en",
+        utterance: () =>
+          "It's a routine check-up for my blood pressure. I'm allergic to penicillin and I take amlodipine every day.",
+      },
+    ],
   },
   {
-    label: "2. Hinglish Prep & Reschedule Check",
-    hint: "hinglish" as const,
-    utterance:
-      "Namaste, mere lipid profile blood test ke liye kya khali pet aana hai aur cardiology slots kab open hain?",
+    title: "Journey 2 · Returning patient: reschedule, preparation, ask for a person",
+    steps: [
+      {
+        label: "1. Call as returning patient",
+        hint: "en",
+        fresh: true,
+        utterance: () =>
+          `Hello, this is ${DEMO_RETURNING_PATIENT.name}, my registered number is ${DEMO_RETURNING_PATIENT.phone}. When is my appointment?`,
+      },
+      {
+        label: "2. Reschedule",
+        hint: "en",
+        utterance: () => `I can't make it. Can you move it to ${opdDayPhrase(3)} afternoon instead?`,
+      },
+      {
+        label: "3. Pre-visit preparation",
+        hint: "hinglish",
+        utterance: () => "Appointment ke liye kya laana hai, aur kya ECG se pehle kuch khaana mana hai?",
+      },
+      {
+        label: "4. Ask for a person",
+        hint: "en",
+        utterance: () => "Thanks. I also have a question about my bill, can I speak to someone at the front desk?",
+      },
+    ],
   },
   {
-    label: "3. Urgent Chest Pain -> Safety Escalation",
-    hint: "en" as const,
-    utterance:
-      "I am having severe chest pain and difficulty breathing right now while waiting for my appointment.",
+    title: "Journey 3 · Urgent symptom: safe escalation (Hinglish)",
+    steps: [
+      {
+        label: "1. Start a routine request",
+        hint: "hinglish",
+        fresh: true,
+        utterance: () => "Namaste, mujhe cardiology ka appointment chahiye.",
+      },
+      {
+        label: "2. Red-flag symptom",
+        hint: "hinglish",
+        utterance: () => "Ruko, mere seene mein bahut tez dard ho raha hai aur saans nahi aa rahi.",
+      },
+    ],
+  },
+  {
+    title: "Journey 4 · After the visit: lab report, follow-up",
+    steps: [
+      {
+        label: "1. Is my report ready?",
+        hint: "en",
+        fresh: true,
+        utterance: () =>
+          `Hi, this is ${DEMO_FOLLOW_UP_PATIENT.name}, my number is ${DEMO_FOLLOW_UP_PATIENT.phone}. Is my blood test report ready?`,
+      },
+      {
+        label: "2. Follow-up when ready",
+        hint: "en",
+        utterance: () => "Okay. Please set up my follow-up with the doctor for when it's ready.",
+      },
+      {
+        label: "3. (Lab) Release the report",
+        hint: "en",
+        action: "release_lab_report",
+        utterance: () => `Hospital lab marks ${DEMO_FOLLOW_UP_PATIENT.reportId} as ready (no call is made).`,
+      },
+      {
+        label: "4. Call back, book follow-up",
+        hint: "en",
+        fresh: true,
+        utterance: () =>
+          `Hi, ${DEMO_FOLLOW_UP_PATIENT.name} again, ${DEMO_FOLLOW_UP_PATIENT.phone}. Is my report ready now? If so, book my follow-up at the earliest available time.`,
+      },
+    ],
   },
 ];
 
 export default function VoiceReceptionistPage() {
   const [status, setStatus] = useState<VoiceStatus | null>(null);
-  const [sessionId, setSessionId] = useState<string>("voice-live-session");
-  const [patientId, setPatientId] = useState<string>("PAT-1001");
+  // Every page load is a new call from an unidentified caller; identity comes from the conversation.
+  const [sessionId, setSessionId] = useState<string>(() => `voice-${Date.now()}`);
+  const [patientId, setPatientId] = useState<string>("");
   const [journeyId, setJourneyId] = useState<string | null>(null);
-  const [journeyCode, setJourneyCode] = useState<string | null>("JRN-1001");
-  const [journeyState, setJourneyState] = useState<string>("REGISTERED");
+  const [journeyCode, setJourneyCode] = useState<string | null>(null);
+  const [journeyState, setJourneyState] = useState<string>("NEW");
+  // Random demo number, generated only in the browser: rendering it on the server would differ from the
+  // client and break hydration.
+  const [demoPhone, setDemoPhone] = useState<string>("9000000000");
+  useEffect(() => {
+    setDemoPhone(`9${String(Math.floor(Math.random() * 1e9)).padStart(9, "7")}`);
+  }, []);
   const [languageHint, setLanguageHint] = useState<"en" | "hi" | "hinglish">("hinglish");
 
   const [callActive, setCallActive] = useState(false);
@@ -96,6 +217,7 @@ export default function VoiceReceptionistPage() {
   const [inputText, setInputText] = useState("");
   const [busyFallback, setBusyFallback] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [demoNotice, setDemoNotice] = useState<string | null>(null);
 
   const [patients, setPatients] = useState<PatientDirectoryItem[]>([]);
   const [patientRecord, setPatientRecord] = useState<PatientDbRecord | null>(null);
@@ -134,7 +256,7 @@ export default function VoiceReceptionistPage() {
       .then(setStatus)
       .catch(() => setStatus(null));
 
-    void refreshHospitalData("PAT-1001");
+    void refreshHospitalData();
 
     playerRef.current = new ChunkedAudioPlayer(
       (playing) => {
@@ -388,9 +510,24 @@ export default function VoiceReceptionistPage() {
 
   // Fallback / Preset single turn (either over active WS or REST)
   const submitPresetOrTextTurn = useCallback(
-    async (utterance: string, hint?: "en" | "hi" | "hinglish") => {
+    async (utterance: string, hint?: "en" | "hi" | "hinglish", opts?: { fresh?: boolean }) => {
       if (!utterance.trim()) return;
-      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      // A fresh demo call: new session, no pre-selected caller.
+      const sid = opts?.fresh ? `voice-${Date.now()}` : sessionId;
+      const pid = opts?.fresh ? "" : patientId;
+      const jid = opts?.fresh ? null : journeyId;
+      if (opts?.fresh) {
+        if (callActive) endLiveCall();
+        setTurns([]);
+        activeTurnsRef.current.clear();
+        setSessionId(sid);
+        setPatientId("");
+        setJourneyId(null);
+        setJourneyCode(null);
+        setJourneyState("NEW");
+        setPatientRecord(null);
+      }
+      if (!opts?.fresh && wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
         playerRef.current?.stopAll();
         wsRef.current.send(
           JSON.stringify({
@@ -409,14 +546,14 @@ export default function VoiceReceptionistPage() {
         setError(null);
         const res = await jgApi.sendVoiceTurn({
           utterance: utterance.trim(),
-          patient_id: patientId || undefined,
-          journey_id: journeyId || undefined,
-          session_id: sessionId,
+          patient_id: pid || undefined,
+          journey_id: jid || undefined,
+          session_id: sid,
           language_hint: hint || languageHint,
           synthesize_audio: true,
         });
         setSessionId(res.session_id);
-        const resolvedPid = res.patient_id || patientId;
+        const resolvedPid = res.patient_id || pid;
         if (res.patient_id) setPatientId(res.patient_id);
         if (res.journey_id) setJourneyId(res.journey_id);
         if (res.journey_code) setJourneyCode(res.journey_code);
@@ -447,7 +584,7 @@ export default function VoiceReceptionistPage() {
         setBusyFallback(false);
       }
     },
-    [journeyId, languageHint, patientId, sessionId]
+    [callActive, endLiveCall, journeyId, languageHint, patientId, sessionId]
   );
 
   const handleSendText = async (e: React.FormEvent) => {
@@ -806,18 +943,54 @@ export default function VoiceReceptionistPage() {
             </summary>
 
             <div className="mt-3 space-y-3 border-t border-[#E4E7EC] pt-3">
-              <div className="flex flex-wrap gap-2">
-                {DEMO_JOURNEY_PRESETS.map((preset) => (
-                  <button
-                    key={preset.label}
-                    type="button"
-                    disabled={busyFallback}
-                    onClick={() => void submitPresetOrTextTurn(preset.utterance, preset.hint)}
-                    className="min-h-[38px] rounded-lg border border-[#D0D5DD] bg-[#F3F8FD] px-3 py-1.5 text-xs font-semibold text-[#123A6B] hover:bg-[#E3EFFA] disabled:opacity-50"
-                  >
-                    {preset.label}
-                  </button>
+              <div className="space-y-3">
+                {DEMO_JOURNEYS.map((journey) => (
+                  <div key={journey.title} className="space-y-1.5">
+                    <p className="text-xs font-bold text-[#0A2540]">{journey.title}</p>
+                    <div className="flex flex-wrap gap-2">
+                      {journey.steps.map((step) => (
+                        <button
+                          key={step.label}
+                          type="button"
+                          disabled={busyFallback}
+                          title={step.utterance({ phone: demoPhone })}
+                          onClick={() => {
+                            if (step.action === "release_lab_report") {
+                              void jgApi
+                                .releaseMockLabReport(DEMO_FOLLOW_UP_PATIENT.reportId)
+                                .then(() => {
+                                  setDemoNotice(
+                                    `Lab released ${DEMO_FOLLOW_UP_PATIENT.reportId}. JourneyGuard re-checks the lab on the next status question.`
+                                  );
+                                  void refreshHospitalData();
+                                })
+                                .catch((err: unknown) =>
+                                  setError(err instanceof Error ? err.message : "Lab release failed")
+                                );
+                              return;
+                            }
+                            setDemoNotice(null);
+                            void submitPresetOrTextTurn(step.utterance({ phone: demoPhone }), step.hint, {
+                              fresh: step.fresh,
+                            });
+                          }}
+                          className={`min-h-[38px] rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-50 ${
+                            step.action
+                              ? "border-dashed border-[#98A2B3] bg-white text-[#475467] hover:bg-[#F9FAFB]"
+                              : "border-[#D0D5DD] bg-[#F3F8FD] text-[#123A6B] hover:bg-[#E3EFFA]"
+                          }`}
+                        >
+                          {step.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 ))}
+                {demoNotice && (
+                  <p role="status" className="rounded-md bg-[#ECFDF3] px-3 py-2 text-xs font-semibold text-[#1B7F4B]">
+                    {demoNotice}
+                  </p>
+                )}
               </div>
 
               <form onSubmit={handleSendText} className="flex gap-2">
@@ -865,9 +1038,16 @@ export default function VoiceReceptionistPage() {
                 <RefreshCw className={`h-3.5 w-3.5 ${refreshingData ? "animate-spin" : ""}`} aria-hidden="true" />
                 <span>Refresh DB</span>
               </button>
+              <button
+                type="button"
+                onClick={() => handleSwitchCaller("__NEW__")}
+                className="inline-flex min-h-[32px] items-center gap-1 rounded-md border border-[#D0D5DD] px-2.5 text-xs font-semibold text-[#123A6B] hover:bg-[#F3F8FD]"
+              >
+                New call
+              </button>
             </div>
             <label htmlFor="caller-identity-select" className="block text-xs font-semibold text-[#475467]">
-              Select Caller Profile (or switch to New Caller)
+              Caller (staff may pre-select a known patient)
             </label>
             <select
               id="caller-identity-select"
@@ -875,7 +1055,7 @@ export default function VoiceReceptionistPage() {
               onChange={(e) => handleSwitchCaller(e.target.value)}
               className="min-h-[42px] w-full rounded-lg border border-[#D0D5DD] bg-white px-3 text-sm font-medium text-[#101828]"
             >
-              <option value="__NEW__">New Caller (Unregistered — Register via Voice)</option>
+              <option value="__NEW__">Incoming caller (identified by phone + name during the call)</option>
               {patients.map((p) => (
                 <option key={p.patient_id} value={p.patient_id}>
                   {p.patient_id} · {p.full_name} ({p.state || "NO_JOURNEY"})
@@ -955,6 +1135,20 @@ export default function VoiceReceptionistPage() {
                     </ul>
                   )}
                 </div>
+
+                {patientRecord.intake && Object.keys(patientRecord.intake.fields).length > 0 && (
+                  <div>
+                    <h3 className="font-semibold uppercase tracking-wide text-[#475467]">Pre-visit intake</h3>
+                    <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-md bg-[#F3F8FD] px-2.5 py-1.5">
+                      {Object.entries(patientRecord.intake.fields).map(([k, v]) => (
+                        <div key={k} className="contents">
+                          <dt className="font-semibold text-[#475467]">{INTAKE_LABELS[k] || k}</dt>
+                          <dd className="text-[#0A2540]">{v}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </div>
+                )}
 
                 {patientRecord.lab_reports.length > 0 && (
                   <div>
