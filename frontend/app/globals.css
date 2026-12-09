@@ -1,32 +1,84 @@
 @import "tailwindcss";
 
-:root {
-  --navy-900: #0A2540;
-  --navy-700: #123A6B;
-  --blue-600: #1D6FB8;
-  --blue-100: #E3EFFA;
-  --blue-50: #F3F8FD;
-  --ink: #101828;
-  --muted: #475467;
-  --border: #D0D5DD;
-  --success: #1B7F4B;
-  --success-surface: #ECFDF3;
-  --warn: #B45309;
-  --warn-surface: #FEF3C7;
-  --danger: #B42318;
-  --danger-surface: #FEF2F2;
-  --claimed: #475467;
-  --claimed-surface: #F2F4F7;
-  --recorded: #1D6FB8;
-  --recorded-surface: #EDF5FD;
-  --verified: #1B7F4B;
-  --verified-surface: #ECFDF3;
+/*
+ * Team VAP Hospital palette: bottle green, bone, vermilion and cobalt. Flat colours, no gradients or glows.
+ * Every text pairing below meets WCAG AA (4.5:1 or better); change a value here and every page follows.
+ */
+@theme {
+  /* Brand: bottle green */
+  --color-brand-950: #0a3621;
+  --color-brand-900: #0f4a2e; /* headings, sidebar, the voice call panel */
+  --color-brand-800: #155a39; /* selected tabs and toggles */
+  --color-brand-700: #1c6a44;
+  --color-brand-500: #3d8a60; /* decoration only */
+  --color-brand-300: #a9c9b2; /* secondary text on bottle green */
+  --color-brand-200: #c9ddcd;
+  --color-brand-100: #e2e9df; /* hover and selected tints */
+  --color-brand-50: #f0f3eb;
+
+  /* Main action: vermilion. Buttons use a touch deeper shade so their white labels pass 4.5:1. */
+  --color-vermilion: #e0452f; /* non-text highlights: brand tile, live dot, active marker */
+  --color-action: #dc3821;
+  --color-action-hover: #c6321e;
+  --color-action-ink: #b5371f; /* vermilion text on light backgrounds */
+  --color-action-surface: #fcede7;
+  --color-action-border: #f3c9be;
+
+  /* Secondary actions, links and keyboard focus: cobalt */
+  --color-cobalt: #1f4fb5;
+  --color-cobalt-hover: #1a4399;
+  --color-cobalt-surface: #e9eef8;
+  --color-cobalt-border: #c3cfea;
+
+  /* Neutrals: bone and warm white */
+  --color-canvas: #f1ece1; /* page background (bone) */
+  --color-card: #fffdf8; /* cards (warm white) */
+  --color-surface-2: #eae4d7; /* muted panels, table headers */
+  --color-surface-3: #f7f3ea; /* quiet insets */
+  --color-line: #ddd5c5; /* borders */
+  --color-line-soft: #e9e3d7; /* dividers inside cards */
+  --color-line-strong: #c9bfac;
+  --color-ink: #1b2420; /* primary text */
+  --color-ink-2: #36413b;
+  --color-muted: #4e5952; /* secondary text */
+  --color-subtle: #5f6962; /* captions, timestamps */
+  --color-faint: #9da39b; /* decoration and dashed borders only, never text */
+
+  /* Status */
+  --color-success: #1f6b43;
+  --color-success-strong: #17573a;
+  --color-success-500: #3e8e66;
+  --color-success-tint: #d8e8da;
+  --color-success-surface: #e8f1e8;
+  --color-success-border: #bcd8c3;
+
+  --color-warning: #865611;
+  --color-warning-strong: #6b440c;
+  --color-warning-500: #c08a34;
+  --color-warning-surface: #f8eedb;
+  --color-warning-border: #e6cfa0;
+
+  /* Emergencies: deep red, darker than vermilion so an alarm never looks like a button */
+  --color-danger: #9e2a1f;
+  --color-danger-strong: #7f2118;
+  --color-danger-surface: #f8e7e3;
+  --color-danger-border: #e7c3bb;
+
+  /* Information and the "recorded" step of the truth ladder: cobalt */
+  --color-info: #1f4fb5;
+  --color-info-surface: #e9eef8;
+  --color-info-border: #c3cfea;
+
+  /* Human handoff: cobalt as well, keeping the palette to four colours */
+  --color-care: #1f4fb5;
+  --color-care-surface: #e9eef8;
+  --color-care-border: #c3cfea;
 }
 
 html,
 body {
-  background-color: var(--blue-50);
-  color: var(--ink);
+  background-color: var(--color-canvas);
+  color: var(--color-ink);
   font-family: var(--font-inter), system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-size: 16px;
   line-height: 24px;

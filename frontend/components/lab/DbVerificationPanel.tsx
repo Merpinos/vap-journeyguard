@@ -30,14 +30,14 @@ export function DbVerificationPanel({ snapshot }: { snapshot: DbSnapshot | undef
   return (
     <section
       aria-label="Read-Only Database Proof"
-      className="rounded-xl border border-[#D0D5DD] bg-white p-4 shadow-xs"
+      className="rounded-xl border border-line bg-card p-4 shadow-xs"
     >
       <div className="mb-3 flex items-center justify-between">
-        <h2 className="text-base font-semibold text-[#0A2540]">Database Proof (Read-Only)</h2>
-        <span className="text-xs font-medium text-[#475467]">PostgreSQL 16</span>
+        <h2 className="text-base font-semibold text-brand-900">Database Proof (Read-Only)</h2>
+        <span className="text-xs font-medium text-muted">PostgreSQL 16</span>
       </div>
 
-      <div role="tablist" className="flex flex-wrap gap-1.5 border-b border-[#D0D5DD] pb-2">
+      <div role="tablist" className="flex flex-wrap gap-1.5 border-b border-line pb-2">
         {tabs.map((t) => {
           const isChanged = changedTabs.has(t);
           const active = tab === t;
@@ -48,12 +48,12 @@ export function DbVerificationPanel({ snapshot }: { snapshot: DbSnapshot | undef
               aria-selected={active}
               type="button"
               onClick={() => setTab(t)}
-              className={`min-h-[36px] rounded-md px-2.5 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-[#1D6FB8] ${
+              className={`min-h-[36px] rounded-md px-2.5 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-cobalt ${
                 active
-                  ? "bg-[#123A6B] text-white"
+                  ? "bg-brand-800 text-white"
                   : isChanged
-                  ? "bg-[#E3EFFA] text-[#1D6FB8]"
-                  : "bg-[#F3F8FD] text-[#475467] hover:bg-[#E3EFFA]"
+                  ? "bg-brand-100 text-cobalt"
+                  : "bg-canvas text-muted hover:bg-brand-100"
               }`}
             >
               {t}
@@ -63,7 +63,7 @@ export function DbVerificationPanel({ snapshot }: { snapshot: DbSnapshot | undef
         })}
       </div>
 
-      <div className="mt-3 max-h-60 overflow-auto rounded-lg bg-[#0A2540] p-3 text-xs text-[#E3EFFA] font-mono-code">
+      <div className="mt-3 max-h-60 overflow-auto rounded-lg bg-brand-900 p-3 text-xs text-brand-100 font-mono-code">
         {!snapshot ? (
           <p>No active snapshot yet.</p>
         ) : (

@@ -13,11 +13,11 @@ export function AssertionList({
   return (
     <section
       aria-label="Automatic Database Assertions"
-      className="rounded-xl border border-[#D0D5DD] bg-white p-4 shadow-xs"
+      className="rounded-xl border border-line bg-card p-4 shadow-xs"
     >
-      <h2 className="text-base font-semibold text-[#0A2540]">Automatic Assertions</h2>
+      <h2 className="text-base font-semibold text-brand-900">Automatic Assertions</h2>
       {assertions.length === 0 ? (
-        <p className="mt-2 text-sm text-[#475467]">
+        <p className="mt-2 text-sm text-muted">
           Assertions are evaluated directly from PostgreSQL once a run starts.
         </p>
       ) : (
@@ -27,17 +27,17 @@ export function AssertionList({
               key={a.id}
               className={`flex items-start gap-2.5 rounded-lg border p-2.5 text-sm ${
                 a.passed
-                  ? "border-[#A6F4C5] bg-[#ECFDF3] text-[#101828]"
+                  ? "border-success-border bg-success-surface text-ink"
                   : !hasActivity
-                  ? "border-[#D0D5DD] bg-[#F8FAFC] text-[#101828]"
-                  : "border-[#FDE68A] bg-[#FEF3C7] text-[#101828]"
+                  ? "border-line bg-surface-3 text-ink"
+                  : "border-warning-border bg-warning-surface text-ink"
               }`}
             >
               {a.passed ? (
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#1B7F4B]" aria-hidden="true" />
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden="true" />
               ) : (
                 <CircleDashed
-                  className={`mt-0.5 h-4 w-4 shrink-0 ${!hasActivity ? "text-[#475467]" : "text-[#B45309]"}`}
+                  className={`mt-0.5 h-4 w-4 shrink-0 ${!hasActivity ? "text-muted" : "text-warning"}`}
                   aria-hidden="true"
                 />
               )}
@@ -45,8 +45,8 @@ export function AssertionList({
                 <p className="font-semibold">
                   {a.id} · {a.passed ? "PASS" : !hasActivity ? "WAITING FOR STEP" : "PENDING"}
                 </p>
-                <p className="text-xs text-[#475467]">{a.label}</p>
-                <p className="mt-0.5 font-mono-code text-[11px] text-[#475467]">{a.detail}</p>
+                <p className="text-xs text-muted">{a.label}</p>
+                <p className="mt-0.5 font-mono-code text-[11px] text-muted">{a.detail}</p>
               </div>
             </li>
           ))}

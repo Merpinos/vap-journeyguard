@@ -184,10 +184,10 @@ export default function FailureSimulationLabPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#0A2540]">
+          <h1 className="text-2xl font-bold tracking-tight text-brand-900">
             Failure Simulation Lab
           </h1>
-          <p className="text-sm text-[#475467]">
+          <p className="text-sm text-muted">
             Break the happy path on synthetic journeys and verify deterministic recovery in PostgreSQL.
           </p>
         </div>
@@ -203,9 +203,9 @@ export default function FailureSimulationLabPage() {
       {batchRuns.length > 0 && (
         <section
           aria-label="All 5 Scenarios Scorecard"
-          className="rounded-xl border border-[#A6F4C5] bg-[#ECFDF3] p-3"
+          className="rounded-xl border border-success-border bg-success-surface p-3"
         >
-          <p className="mb-2 text-xs font-bold uppercase tracking-wide text-[#046C4E]">
+          <p className="mb-2 text-xs font-bold uppercase tracking-wide text-success-strong">
             5-Scenario Verification Scorecard — Click any run to inspect DB assertions
           </p>
           <div className="grid gap-2 sm:grid-cols-5">
@@ -223,17 +223,17 @@ export default function FailureSimulationLabPage() {
                   }}
                   className={`min-h-[44px] rounded-lg border p-2 text-left text-xs transition ${
                     active
-                      ? "border-[#123A6B] bg-white ring-2 ring-[#123A6B]"
-                      : "border-[#A6F4C5] bg-white hover:bg-[#F3F8FD]"
+                      ? "border-brand-800 bg-card ring-2 ring-brand-800"
+                      : "border-success-border bg-card hover:bg-canvas"
                   }`}
                 >
-                  <div className="flex items-center justify-between font-bold text-[#0A2540]">
+                  <div className="flex items-center justify-between font-bold text-brand-900">
                     <span>{r.scenario_code}</span>
-                    <span className={ok ? "text-[#1B7F4B]" : "text-[#B42318]"}>
+                    <span className={ok ? "text-success" : "text-danger"}>
                       {ok ? "PASS" : "FAIL"}
                     </span>
                   </div>
-                  <p className="mt-0.5 text-[11px] text-[#475467]">
+                  <p className="mt-0.5 text-[11px] text-muted">
                     {r.assertions.filter((a) => a.passed).length}/{r.assertions.length} assertions
                   </p>
                 </button>
@@ -252,8 +252,8 @@ export default function FailureSimulationLabPage() {
             onClick={() => setMobileTab(t)}
             className={`min-h-[44px] rounded-lg px-3 text-sm font-semibold ${
               mobileTab === t
-                ? "bg-[#123A6B] text-white"
-                : "border border-[#D0D5DD] bg-white text-[#475467]"
+                ? "bg-brand-800 text-white"
+                : "border border-line bg-card text-muted"
             }`}
           >
             {t}

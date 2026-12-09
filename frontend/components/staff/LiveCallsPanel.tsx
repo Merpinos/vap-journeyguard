@@ -17,15 +17,15 @@ function channelOf(sessionId: string): string | null {
 }
 
 const OUTCOME_STYLE: Record<string, string> = {
-  CONFIRMED: "bg-[#ECFDF3] text-[#1B7F4B]",
-  MOVED: "bg-[#ECFDF3] text-[#1B7F4B]",
-  REGISTERED: "bg-[#ECFDF3] text-[#1B7F4B]",
-  VERIFIED: "bg-[#ECFDF3] text-[#1B7F4B]",
-  PENDING: "bg-[#FFFAEB] text-[#B54708]",
-  SAVED: "bg-[#ECFDF3] text-[#1B7F4B]",
-  QUEUED: "bg-[#EEF4FF] text-[#3538CD]",
-  READY: "bg-[#ECFDF3] text-[#1B7F4B]",
-  OFFER_ISSUED: "bg-[#ECFDF3] text-[#1B7F4B]",
+  CONFIRMED: "bg-success-surface text-success",
+  MOVED: "bg-success-surface text-success",
+  REGISTERED: "bg-success-surface text-success",
+  VERIFIED: "bg-success-surface text-success",
+  PENDING: "bg-warning-surface text-warning",
+  SAVED: "bg-success-surface text-success",
+  QUEUED: "bg-care-surface text-care",
+  READY: "bg-success-surface text-success",
+  OFFER_ISSUED: "bg-success-surface text-success",
 };
 
 export const INTAKE_LABELS: Record<string, string> = {
@@ -61,79 +61,79 @@ function CallRow({ call, onOpenJourney }: { call: LiveCall; onOpenJourney?: (id:
   ].filter(Boolean) as string[];
 
   return (
-    <div className={`p-4 ${call.escalation ? "bg-[#FEF2F2]" : ""}`}>
+    <div className={`p-4 ${call.escalation ? "bg-danger-surface" : ""}`}>
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="flex w-full items-start gap-3 text-left focus-visible:outline-2 focus-visible:outline-[#1D6FB8]"
+        className="flex w-full items-start gap-3 text-left focus-visible:outline-2 focus-visible:outline-cobalt"
       >
         {open ? (
-          <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 text-[#475467]" aria-hidden />
+          <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden />
         ) : (
-          <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-[#475467]" aria-hidden />
+          <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden />
         )}
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <span
               className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${
-                call.status === "ACTIVE" ? "bg-[#ECFDF3] text-[#1B7F4B]" : "bg-[#F2F4F7] text-[#475467]"
+                call.status === "ACTIVE" ? "bg-action-surface text-action-ink" : "bg-surface-2 text-muted"
               }`}
             >
-              {call.status === "ACTIVE" && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#1B7F4B]" />}
+              {call.status === "ACTIVE" && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-vermilion" />}
               {call.status === "ACTIVE" ? "Live" : "Ended"}
             </span>
-            <p className="text-sm font-bold text-[#0A2540]">{call.caller_name || "Unidentified caller"}</p>
+            <p className="text-sm font-bold text-brand-900">{call.caller_name || "Unidentified caller"}</p>
             {channelOf(call.session_id) && (
-              <span className="inline-flex items-center gap-1 rounded-md bg-[#EEF4FF] px-2 py-0.5 text-xs font-semibold text-[#3538CD]">
+              <span className="inline-flex items-center gap-1 rounded-md bg-care-surface px-2 py-0.5 text-xs font-semibold text-care">
                 <PhoneCall className="h-3 w-3" aria-hidden /> {channelOf(call.session_id)}
               </span>
             )}
             {call.identity_verified ? (
-              <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#1B7F4B]">
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-success">
                 <ShieldCheck className="h-3.5 w-3.5" aria-hidden /> Verified
               </span>
             ) : (
-              <span className="text-xs font-semibold text-[#667085]">Not verified</span>
+              <span className="text-xs font-semibold text-subtle">Not verified</span>
             )}
             {call.intent && (
-              <span className="rounded-md bg-[#F3F8FD] px-2 py-0.5 text-xs font-semibold text-[#123A6B]">
+              <span className="rounded-md bg-canvas px-2 py-0.5 text-xs font-semibold text-brand-800">
                 {call.intent}
               </span>
             )}
-            <span className="text-xs text-[#667085]">
+            <span className="text-xs text-subtle">
               {LANGUAGE_LABEL[call.language || ""] || call.language} · {call.turn_count} turns · {timeAgo(call.last_activity_at)}
             </span>
           </div>
 
           {call.escalation && (
-            <p className="flex items-center gap-1.5 text-sm font-semibold text-[#B42318]">
+            <p className="flex items-center gap-1.5 text-sm font-semibold text-danger">
               <ShieldAlert className="h-4 w-4" aria-hidden />
               Escalated: {call.escalation.reason}
-              <span className="font-normal text-[#B42318]/80">
+              <span className="font-normal text-danger/80">
                 ({call.escalation.source === "safety_rule" ? "red-flag rule" : "agent handoff"})
               </span>
             </p>
           )}
           {call.handoff && (
-            <p className="flex items-center gap-1.5 text-sm font-semibold text-[#3538CD]">
+            <p className="flex items-center gap-1.5 text-sm font-semibold text-care">
               <UserRound className="h-4 w-4" aria-hidden />
               Handed to front desk: {call.handoff.reason}
             </p>
           )}
           {call.extracted.recalled && (
-            <p className="flex items-center gap-1.5 text-xs text-[#475467]">
+            <p className="flex items-center gap-1.5 text-xs text-muted">
               <History className="h-3.5 w-3.5" aria-hidden />
               Remembered from last call: {call.extracted.recalled}
             </p>
           )}
           {call.extracted.appointment && (
-            <p className="text-sm font-semibold text-[#1B7F4B]">Booked: {call.extracted.appointment}</p>
+            <p className="text-sm font-semibold text-success">Booked: {call.extracted.appointment}</p>
           )}
-          {details.length > 0 && <p className="text-xs text-[#475467]">{details.join(" · ")}</p>}
+          {details.length > 0 && <p className="text-xs text-muted">{details.join(" · ")}</p>}
           {intake.length > 0 && (
-            <p className="flex flex-wrap items-center gap-1.5 text-xs text-[#344054]">
-              <ClipboardList className="h-3.5 w-3.5 text-[#475467]" aria-hidden />
+            <p className="flex flex-wrap items-center gap-1.5 text-xs text-ink-2">
+              <ClipboardList className="h-3.5 w-3.5 text-muted" aria-hidden />
               <span className="font-semibold">Intake:</span>
               {intake.map(([k, v]) => (
                 <span key={k}>
@@ -143,7 +143,7 @@ function CallRow({ call, onOpenJourney }: { call: LiveCall; onOpenJourney?: (id:
             </p>
           )}
           {!open && last && (
-            <p className="truncate text-xs text-[#475467]">
+            <p className="truncate text-xs text-muted">
               <span className="font-semibold">Caller:</span> {last.caller}
             </p>
           )}
@@ -155,10 +155,10 @@ function CallRow({ call, onOpenJourney }: { call: LiveCall; onOpenJourney?: (id:
           <ol className="space-y-3">
             {call.turns.map((t, i) => (
               <li key={`${t.at}-${i}`} className="space-y-1 text-sm">
-                <p className="text-[#0A2540]">
+                <p className="text-brand-900">
                   <span className="font-semibold">Caller:</span> {t.caller}
                 </p>
-                <p className="text-[#344054]">
+                <p className="text-ink-2">
                   <span className="font-semibold">Vaani:</span> {t.reply}
                 </p>
                 {(t.tools.length > 0 || t.sources.length > 0) && (
@@ -168,7 +168,7 @@ function CallRow({ call, onOpenJourney }: { call: LiveCall; onOpenJourney?: (id:
                         key={`${tool.name}-${j}`}
                         className={`rounded px-1.5 py-0.5 font-mono text-[11px] ${
                           OUTCOME_STYLE[tool.outcome] ||
-                          (tool.outcome === "done" ? "bg-[#F2F4F7] text-[#344054]" : "bg-[#FFFAEB] text-[#B54708]")
+                          (tool.outcome === "done" ? "bg-surface-2 text-ink-2" : "bg-warning-surface text-warning")
                         }`}
                       >
                         {toolLabel(tool.name)}
@@ -176,7 +176,7 @@ function CallRow({ call, onOpenJourney }: { call: LiveCall; onOpenJourney?: (id:
                       </span>
                     ))}
                     {t.sources.map((src) => (
-                      <span key={src} className="rounded bg-[#EDF5FD] px-1.5 py-0.5 font-mono text-[11px] text-[#1D6FB8]">
+                      <span key={src} className="rounded bg-info-surface px-1.5 py-0.5 font-mono text-[11px] text-info">
                         source: {src}
                       </span>
                     ))}
@@ -186,20 +186,20 @@ function CallRow({ call, onOpenJourney }: { call: LiveCall; onOpenJourney?: (id:
             ))}
           </ol>
           {call.handoff?.summary && (
-            <p className="rounded-lg border border-[#C7D7FE] bg-[#EEF4FF] p-3 text-xs text-[#344054]">
+            <p className="rounded-lg border border-care-border bg-care-surface p-3 text-xs text-ink-2">
               <span className="font-semibold">Handoff summary for staff:</span> {call.handoff.summary}
             </p>
           )}
           {(call.notifications ?? []).length > 0 && (
-            <div className="rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] p-3">
-              <p className="mb-1 text-xs font-bold uppercase tracking-wide text-[#475467]">Notifications (mock outbox)</p>
+            <div className="rounded-lg border border-line-soft bg-surface-3 p-3">
+              <p className="mb-1 text-xs font-bold uppercase tracking-wide text-muted">Notifications (mock outbox)</p>
               <ul className="space-y-1">
                 {call.notifications.map((n) => (
-                  <li key={`${n.channel}-${n.at}`} className="text-xs text-[#344054]">
+                  <li key={`${n.channel}-${n.at}`} className="text-xs text-ink-2">
                     <span className="font-semibold">
                       {n.channel} → {n.to}:
                     </span>{" "}
-                    {n.text} <span className="text-[#667085]">({n.status})</span>
+                    {n.text} <span className="text-subtle">({n.status})</span>
                   </li>
                 ))}
               </ul>
@@ -209,7 +209,7 @@ function CallRow({ call, onOpenJourney }: { call: LiveCall; onOpenJourney?: (id:
             <button
               type="button"
               onClick={() => onOpenJourney(call.journey_id as string)}
-              className="min-h-[36px] rounded-lg border border-[#D0D5DD] bg-white px-3 text-sm font-semibold text-[#0A2540] hover:bg-[#F3F8FD] focus-visible:outline-2 focus-visible:outline-[#1D6FB8]"
+              className="min-h-[36px] rounded-lg border border-line bg-card px-3 text-sm font-semibold text-brand-900 hover:bg-canvas focus-visible:outline-2 focus-visible:outline-cobalt"
             >
               Open journey {call.journey_code || ""}
             </button>
@@ -223,22 +223,22 @@ function CallRow({ call, onOpenJourney }: { call: LiveCall; onOpenJourney?: (id:
 export function LiveCallsPanel({ calls, onOpenJourney }: LiveCallsPanelProps) {
   const active = calls.filter((c) => c.status === "ACTIVE").length;
   return (
-    <section className="overflow-hidden rounded-xl border border-[#D0D5DD] bg-white shadow-sm">
-      <header className="flex items-center justify-between border-b border-[#E4E7EC] px-5 py-4">
-        <h2 className="flex items-center gap-2 text-lg font-bold text-[#0A2540]">
-          <PhoneCall className="h-5 w-5 text-[#1D6FB8]" aria-hidden /> Live Calls
+    <section className="overflow-hidden rounded-xl border border-line bg-card shadow-sm">
+      <header className="flex items-center justify-between border-b border-line-soft px-5 py-4">
+        <h2 className="flex items-center gap-2 text-lg font-bold text-brand-900">
+          <PhoneCall className="h-5 w-5 text-cobalt" aria-hidden /> Live Calls
         </h2>
-        <span className="text-xs font-semibold text-[#475467]">
+        <span className="text-xs font-semibold text-muted">
           {active} live · {calls.length} recent
         </span>
       </header>
       {calls.length === 0 ? (
-        <p className="p-5 text-sm text-[#475467]">
+        <p className="p-5 text-sm text-muted">
           No calls yet. Calls handled by the AI receptionist appear here as they happen, with the transcript, the
           actions it took and any escalation.
         </p>
       ) : (
-        <div className="max-h-[560px] divide-y divide-[#E4E7EC] overflow-y-auto">
+        <div className="max-h-[560px] divide-y divide-line-soft overflow-y-auto">
           {calls.map((c) => (
             <CallRow key={c.session_id} call={c} onOpenJourney={onOpenJourney} />
           ))}

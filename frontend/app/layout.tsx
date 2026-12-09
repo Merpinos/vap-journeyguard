@@ -17,7 +17,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={`${inter.variable} ${jetbrainsMono.variable}`}>
-      <body className="min-h-screen antialiased bg-[#F3F8FD] text-[#101828]">
+      <body className="min-h-screen antialiased bg-canvas text-ink">
         <Providers>{children}</Providers>
       </body>
     </html>

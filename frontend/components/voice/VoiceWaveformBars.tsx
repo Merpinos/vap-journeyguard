@@ -30,25 +30,26 @@ export function VoiceWaveformBars({ bars, mode }: VoiceWaveformBarsProps) {
     return Math.max(0, Math.min(1, Number.isFinite(raw) ? raw : 0));
   });
 
+  // On the bottle-green call panel: Vaani speaks in vermilion, the caller in bone. No glows.
   const barColor =
     mode === "user_speaking"
-      ? "bg-[#34D399] shadow-[0_0_12px_rgba(52,211,153,0.65)]"
+      ? "bg-canvas"
       : mode === "assistant_speaking"
-        ? "bg-[#38BDF8] shadow-[0_0_12px_rgba(56,189,248,0.65)]"
+        ? "bg-vermilion"
         : mode === "thinking" || mode === "connecting"
-          ? "bg-[#FBBF24] animate-pulse"
+          ? "bg-brand-300 animate-pulse"
           : mode === "listening"
-            ? "bg-[#93C5FD]"
-            : "bg-white/40";
+            ? "bg-brand-300/70"
+            : "bg-white/30";
 
   const pillColor =
     mode === "user_speaking"
-      ? "bg-[#1B7F4B]/30 text-[#6EE7B7] border-[#34D399]/50"
+      ? "bg-canvas/15 text-canvas border-canvas/30"
       : mode === "assistant_speaking"
-        ? "bg-[#0284C7]/30 text-[#7DD3FC] border-[#38BDF8]/50"
+        ? "bg-vermilion/20 text-action-surface border-vermilion/40"
         : mode === "thinking" || mode === "connecting"
-          ? "bg-[#B45309]/30 text-[#FDE68A] border-[#FBBF24]/40"
-          : "bg-white/10 text-[#E3EFFA] border-white/25";
+          ? "bg-white/10 text-brand-200 border-white/20"
+          : "bg-white/10 text-brand-100 border-white/20";
 
   return (
     <div
@@ -57,7 +58,7 @@ export function VoiceWaveformBars({ bars, mode }: VoiceWaveformBarsProps) {
       data-wave-mode={mode}
       className="flex flex-col items-center gap-2.5"
     >
-      <div className="flex h-16 items-center justify-center gap-2 rounded-2xl border border-white/15 bg-white/10 px-6 py-2 backdrop-blur-xs">
+      <div className="flex h-16 items-center justify-center gap-2 rounded-2xl border border-white/10 bg-white/5 px-6 py-2">
         {safeBars.map((level, idx) => {
           let heightPx = 10;
           if (mode === "user_speaking" || mode === "assistant_speaking") {

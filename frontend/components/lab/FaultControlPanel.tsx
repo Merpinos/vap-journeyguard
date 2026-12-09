@@ -36,25 +36,25 @@ export function FaultControlPanel({
   return (
     <section
       aria-label="Fault Controls and Actions"
-      className="rounded-xl border border-[#D0D5DD] bg-white p-4 shadow-xs"
+      className="rounded-xl border border-line bg-card p-4 shadow-xs"
     >
-      <h2 className="text-base font-semibold text-[#0A2540]">2. Break & Recover Controls</h2>
-      <p className="mt-1 text-xs text-[#475467]">
+      <h2 className="text-base font-semibold text-brand-900">2. Break & Recover Controls</h2>
+      <p className="mt-1 text-xs text-muted">
         Inject faults into <span className="font-mono-code">mock_hospital.*</span> or drive patient turns.
       </p>
 
       <div className="mt-4 space-y-3">
         {/* Call Drop */}
-        <div className="rounded-lg border border-[#D0D5DD] bg-[#F3F8FD] p-3">
+        <div className="rounded-lg border border-line bg-canvas p-3">
           <div className="flex items-center justify-between gap-2">
-            <label htmlFor="drop-point-select" className="text-sm font-semibold text-[#0A2540]">
+            <label htmlFor="drop-point-select" className="text-sm font-semibold text-brand-900">
               Call Drop
             </label>
             <select
               id="drop-point-select"
               value={dropPoint}
               onChange={(e) => setDropPoint(e.target.value as "after_submit" | "before_submit")}
-              className="min-h-[36px] rounded-md border border-[#D0D5DD] bg-white px-2 text-xs font-medium"
+              className="min-h-[36px] rounded-md border border-line bg-card px-2 text-xs font-medium"
             >
               <option value="after_submit">After submit</option>
               <option value="before_submit">Before submit</option>
@@ -64,7 +64,7 @@ export function FaultControlPanel({
             type="button"
             disabled={disabled}
             onClick={() => void onAction("drop-call", { drop_point: dropPoint })}
-            className="mt-2 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-[#B45309] bg-[#FEF3C7] px-3 text-sm font-semibold text-[#B45309] hover:bg-[#FDE68A] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[#1D6FB8]"
+            className="mt-2 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-warning bg-warning-surface px-3 text-sm font-semibold text-warning hover:bg-warning-border disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-cobalt"
           >
             {pendingControl === "drop-call" ? (
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -76,9 +76,9 @@ export function FaultControlPanel({
         </div>
 
         {/* API Failure */}
-        <div className="rounded-lg border border-[#D0D5DD] bg-[#F3F8FD] p-3">
+        <div className="rounded-lg border border-line bg-canvas p-3">
           <div className="flex items-center justify-between gap-2">
-            <label htmlFor="api-failure-select" className="text-sm font-semibold text-[#0A2540]">
+            <label htmlFor="api-failure-select" className="text-sm font-semibold text-brand-900">
               API Failure
             </label>
             <select
@@ -89,7 +89,7 @@ export function FaultControlPanel({
                   e.target.value as "HOSPITAL_UNAVAILABLE" | "HOSPITAL_RESPONSE_LOST" | "HOSPITAL_SLOW"
                 )
               }
-              className="min-h-[36px] rounded-md border border-[#D0D5DD] bg-white px-2 text-xs font-medium"
+              className="min-h-[36px] rounded-md border border-line bg-card px-2 text-xs font-medium"
             >
               <option value="HOSPITAL_UNAVAILABLE">503 Unavailable</option>
               <option value="HOSPITAL_RESPONSE_LOST">Response Lost</option>
@@ -100,7 +100,7 @@ export function FaultControlPanel({
             type="button"
             disabled={disabled}
             onClick={() => void onInjectFault(apiMode, { service: "appointments" })}
-            className="mt-2 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-[#B45309] bg-white px-3 text-sm font-semibold text-[#B45309] hover:bg-[#FEF3C7] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[#1D6FB8]"
+            className="mt-2 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-warning bg-card px-3 text-sm font-semibold text-warning hover:bg-warning-surface disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-cobalt"
           >
             {pendingControl === apiMode ? (
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -112,14 +112,14 @@ export function FaultControlPanel({
         </div>
 
         {/* Lab Report Delay */}
-        <div className="rounded-lg border border-[#D0D5DD] bg-[#F3F8FD] p-3">
-          <p className="text-sm font-semibold text-[#0A2540]">Lab Report Delay (LAB-3001)</p>
+        <div className="rounded-lg border border-line bg-canvas p-3">
+          <p className="text-sm font-semibold text-brand-900">Lab Report Delay (LAB-3001)</p>
           <div className="mt-2 grid grid-cols-2 gap-2">
             <button
               type="button"
               disabled={disabled}
               onClick={() => void onInjectFault("LAB_REPORT_DELAY", { report_id: "LAB-3001" })}
-              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#D0D5DD] bg-white px-2 text-xs font-semibold text-[#101828] hover:bg-[#E3EFFA] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[#1D6FB8]"
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-line bg-card px-2 text-xs font-semibold text-ink hover:bg-brand-100 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-cobalt"
             >
               <FileClock className="h-4 w-4" aria-hidden="true" />
               <span>Hold Pending</span>
@@ -128,7 +128,7 @@ export function FaultControlPanel({
               type="button"
               disabled={disabled}
               onClick={() => void onAction("release-report", { report_id: "LAB-3001" })}
-              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#1B7F4B] bg-[#ECFDF3] px-2 text-xs font-semibold text-[#1B7F4B] hover:bg-[#D1FADF] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[#1D6FB8]"
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-success bg-success-surface px-2 text-xs font-semibold text-success hover:bg-success-tint disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-cobalt"
             >
               <span>Release Ready</span>
             </button>
@@ -141,7 +141,7 @@ export function FaultControlPanel({
             type="button"
             disabled={disabled}
             onClick={() => void onAction("book", {})}
-            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#1D6FB8] px-3 text-sm font-semibold text-white hover:bg-[#123A6B] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[#1D6FB8]"
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-cobalt px-3 text-sm font-semibold text-white hover:bg-cobalt-hover disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-cobalt"
           >
             <CalendarPlus className="h-4 w-4" aria-hidden="true" />
             <span>Book Slot (Patient Turn)</span>
@@ -151,7 +151,7 @@ export function FaultControlPanel({
             type="button"
             disabled={disabled}
             onClick={() => void onAction("reconnect", {})}
-            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-[#1D6FB8] bg-white px-3 text-sm font-semibold text-[#1D6FB8] hover:bg-[#E3EFFA] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[#1D6FB8]"
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-cobalt bg-card px-3 text-sm font-semibold text-cobalt hover:bg-brand-100 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-cobalt"
           >
             <RefreshCw className="h-4 w-4" aria-hidden="true" />
             <span>Reconnect & Reconcile</span>
@@ -161,7 +161,7 @@ export function FaultControlPanel({
             type="button"
             disabled={disabled}
             onClick={() => void onAction("duplicate", { concurrent: true })}
-            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-[#D0D5DD] bg-white px-3 text-sm font-semibold text-[#101828] hover:bg-[#F3F8FD] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[#1D6FB8]"
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-line bg-card px-3 text-sm font-semibold text-ink hover:bg-canvas disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-cobalt"
           >
             <CopyCheck className="h-4 w-4" aria-hidden="true" />
             <span>Duplicate Request (2x Race)</span>
@@ -172,7 +172,7 @@ export function FaultControlPanel({
               type="button"
               disabled={disabled}
               onClick={() => void onAction("restore-service", {})}
-              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#1B7F4B] bg-[#ECFDF3] px-2 text-xs font-semibold text-[#1B7F4B] hover:bg-[#D1FADF] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[#1D6FB8]"
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-success bg-success-surface px-2 text-xs font-semibold text-success hover:bg-success-tint disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-cobalt"
             >
               <Wrench className="h-4 w-4" aria-hidden="true" />
               <span>Restore Service</span>
@@ -181,7 +181,7 @@ export function FaultControlPanel({
               type="button"
               disabled={disabled}
               onClick={() => void onAction("retry", {})}
-              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#D0D5DD] bg-white px-2 text-xs font-semibold text-[#101828] hover:bg-[#F3F8FD] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[#1D6FB8]"
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-line bg-card px-2 text-xs font-semibold text-ink hover:bg-canvas disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-cobalt"
             >
               <RefreshCw className="h-4 w-4" aria-hidden="true" />
               <span>Retry Operation</span>
@@ -193,7 +193,7 @@ export function FaultControlPanel({
               type="button"
               disabled={disabled}
               onClick={() => void onAction("mark-visit-completed", {})}
-              className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-[#D0D5DD] bg-white px-2 text-xs font-semibold text-[#101828] hover:bg-[#F3F8FD] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[#1D6FB8]"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-line bg-card px-2 text-xs font-semibold text-ink hover:bg-canvas disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-cobalt"
             >
               Visit Done
             </button>
@@ -201,7 +201,7 @@ export function FaultControlPanel({
               type="button"
               disabled={disabled}
               onClick={() => void onAction("request-followup", {})}
-              className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-[#D0D5DD] bg-white px-2 text-xs font-semibold text-[#101828] hover:bg-[#F3F8FD] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[#1D6FB8]"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-line bg-card px-2 text-xs font-semibold text-ink hover:bg-canvas disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-cobalt"
             >
               Ask Follow-up
             </button>
@@ -215,7 +215,7 @@ export function FaultControlPanel({
                 concern_summary: "I have chest pain and my left arm feels heavy",
               })
             }
-            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#B42318] px-3 text-sm font-semibold text-white hover:bg-[#912018] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[#1D6FB8]"
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-danger px-3 text-sm font-semibold text-white hover:bg-danger-strong disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-cobalt"
           >
             <AlertOctagon className="h-4 w-4" aria-hidden="true" />
             <span>Emergency Trigger (Chest Pain)</span>
