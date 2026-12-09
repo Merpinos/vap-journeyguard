@@ -5,6 +5,9 @@ _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 # Matches 12+ digit identifiers (e.g. Aadhaar / national ID / card numbers) with optional spaces/hyphens
 _LONG_DIGIT_RE = re.compile(r"(?<!\d)(?:\d[\s-]?){11,}\d(?!\d)")
 # Matches 10-11 digit phone numbers with optional country prefix (+91, etc.) and separators
+# Indian mobile numbers as callers say them: "98765 43210", "98123-45678", digit by digit, with +91 / 0 prefix.
+# The 3-group pattern below missed the common 5+5 form, so spoken numbers reached transcripts unredacted.
+_MOBILE_RE = re.compile(r"(?<![\w+])(?:\+?91[\s.-]?|0[\s.-]?)?(?:\d[\s.-]?){9}\d(?!\d)")
 _PHONE_RE = re.compile(r"(?<!\w)(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{3,5}\)?[\s.-]?){2}\d{3,5}(?!\d)")
 
 DEFAULT_ALLOWED_KEYS: frozenset[str] = frozenset({
@@ -54,6 +57,7 @@ def redact_text(value: str) -> str:
     """Best-effort regex redaction of emails, phone numbers, and 12+ digit numbers (Section 15)."""
     redacted = _EMAIL_RE.sub("[REDACTED_EMAIL]", value)
     redacted = _LONG_DIGIT_RE.sub("[REDACTED_NUMBER]", redacted)
+    redacted = _MOBILE_RE.sub("[REDACTED_PHONE]", redacted)
     redacted = _PHONE_RE.sub("[REDACTED_PHONE]", redacted)
     return redacted
 
@@ -68,13 +72,19 @@ def _sanitize_value(val: Any) -> Any:
     return val
 
 
+# System identifiers are never personal data, and the phone pattern mangled some of them in the audit log
+# ("SLOT-204-1210-1430" became "SLOT-[REDACTED_PHONE]"). Only a well-formed identifier is kept as is.
+_ID_KEYS = frozenset({"slot_id", "doctor_id", "request_id", "journey_id", "report_id", "escalation_id", "task_id"})
+_ID_VALUE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
+
+
 def redact_payload(event_type: str, payload: dict[str, Any] | None) -> dict[str, Any]:
     """Filter payload to whitelisted keys for event_type and redact sensitive strings (UT-06)."""
     if not payload:
         return {}
     allowed = EVENT_KEY_WHITELIST.get(event_type, DEFAULT_ALLOWED_KEYS)
     return {
-        k: _sanitize_value(v)
+        k: (v if k in _ID_KEYS and isinstance(v, str) and _ID_VALUE_RE.fullmatch(v) else _sanitize_value(v))
         for k, v in payload.items()
         if k in allowed
     }

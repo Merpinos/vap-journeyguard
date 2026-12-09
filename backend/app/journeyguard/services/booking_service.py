@@ -32,6 +32,7 @@ from app.journeyguard.services.queue import EventBusAndQueue
 from app.journeyguard.workflow.guards import TransitionContext
 from app.journeyguard.workflow.state_machine import compute_backoff_delay, derive_key
 from app.journeyguard.workflow.states import MOVABLE_STATES
+from app.journeyguard.services.timefmt import ist_facts
 
 
 @dataclass
@@ -74,13 +75,7 @@ class BookingResult:
                 "department": snap.get("department", ""),
                 "starts_at": snap.get("starts_at", req.slot_start.isoformat()),
             }
-            dt_str = str(appt["starts_at"])
-            facts = {
-                "doctor": appt["doctor"],
-                "date": dt_str[:10],
-                "time": dt_str[11:16] if len(dt_str) >= 16 else dt_str,
-                "ref": req.hospital_appointment_id,
-            }
+            facts = {"doctor": appt["doctor"], **ist_facts(appt["starts_at"]), "ref": req.hospital_appointment_id}
             tpl = "T-ALREADY-BOOKED" if duplicate else "T-CONFIRMED"
         elif req.status == "PENDING_RETRY":
             tpl = "T-SERVICE-DOWN"

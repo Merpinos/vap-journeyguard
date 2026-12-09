@@ -12,6 +12,7 @@ from app.journeyguard.services.journey_mover import JourneyMover
 from app.journeyguard.services.queue import EventBusAndQueue
 from app.journeyguard.workflow.guards import TransitionContext
 from app.journeyguard.workflow.states import LIFECYCLE_STATES, TERMINAL_STATES
+from app.journeyguard.services.timefmt import ist_facts
 
 
 @dataclass
@@ -199,8 +200,7 @@ class RecoveryService:
                 facts = {
                     "name": patient_first_name,
                     "doctor": snap.get("doctor_name", confirmed_req.doctor_id),
-                    "date": starts_at[:10],
-                    "time": starts_at[11:16] if len(starts_at) >= 16 else starts_at,
+                    **ist_facts(starts_at),
                     "ref": confirmed_req.hospital_appointment_id,
                 }
 
@@ -216,8 +216,7 @@ class RecoveryService:
                     facts = {
                         "name": patient_first_name,
                         "doctor": ans.raw.get("doctor_name", req.doctor_id),
-                        "date": starts_at[:10],
-                        "time": starts_at[11:16] if len(starts_at) >= 16 else starts_at,
+                        **ist_facts(starts_at),
                         "ref": ans.appointment_id,
                     }
                 elif isinstance(ans, GWNotFound):
@@ -226,7 +225,7 @@ class RecoveryService:
                     intent_data = last_intent.data if last_intent else {}
                     doc_label = intent_data.get("doctor_id", req.doctor_id)
                     slot_label = req.slot_start.isoformat()
-                    facts = {"doctor": doc_label, "date": slot_label[:10], "time": slot_label[11:16]}
+                    facts = {"doctor": doc_label, **ist_facts(slot_label)}
                     resume_prompt = f"Continue booking {doc_label} on {facts['date']} at {facts['time']}?"
                 else:
                     await uow.tasks.ensure_verify_task(j, req)
