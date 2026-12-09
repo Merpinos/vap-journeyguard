@@ -37,9 +37,9 @@ jobs:
           --health-retries 5
 
     env:
-      DATABASE_URL: postgresql+asyncpg://jg_app:jg_app_dev@127.0.0.1:5432/hospital
+      DATABASE_URL: postgresql+asyncpg://jg_app:change_me@127.0.0.1:5432/hospital
       ADMIN_DATABASE_URL: postgresql+asyncpg://postgres:pg_super_password@127.0.0.1:5432/hospital
-      SIM_DATABASE_URL: postgresql+asyncpg://jg_sim:jg_sim_dev@127.0.0.1:5432/hospital
+      SIM_DATABASE_URL: postgresql+asyncpg://jg_sim:change_me@127.0.0.1:5432/hospital
       REDIS_URL: redis://127.0.0.1:6379/0
       JG_ENABLED: "true"
       JG_SIMULATION_ENABLED: "true"
