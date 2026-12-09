@@ -22,9 +22,11 @@ ACTIVE_WINDOW_S = 120
 # Tool -> the caller intent it serves, used to label the call.
 _INTENT_BY_TOOL = {
     "escalate_to_human_staff": "Emergency / handoff",
+    "transfer_to_staff": "Staff handoff",
     "reschedule_appointment": "Reschedule",
     "book_appointment": "Booking",
     "list_available_slots": "Booking",
+    "record_intake": "Pre-visit intake",
     "check_report_status": "Report status",
     "check_queue_status": "Queue status",
     "request_follow_up": "Follow-up",
@@ -34,6 +36,15 @@ _INTENT_BY_TOOL = {
     "get_patient_context": "Appointment details",
 }
 _INTENT_PRIORITY = list(_INTENT_BY_TOOL)
+
+_HANDOFF_LABELS = {
+    "CALLER_REQUEST": "Caller asked for a person",
+    "CALLER_UPSET": "Caller is upset",
+    "CALLER_CONFUSED": "Caller is confused",
+    "AGENT_CANNOT_HELP": "AI could not help",
+    "VERIFICATION_FAILED": "Could not verify caller",
+}
+_INTAKE_KEYS = ("visit_reason", "existing_conditions", "allergies", "current_medications", "insurance", "assistance_needs")
 
 _SAFETY_LABELS = {
     "chest_pain_cardiac": "Chest pain / cardiac symptoms",
@@ -65,6 +76,15 @@ def _outcome(name: str, result: dict[str, Any]) -> str:
         return "MOVED" if (result.get("new_booking") or {}).get("verified") else "PENDING"
     if name == "register_new_patient":
         return "REGISTERED" if result.get("patient_id") else "done"
+    if name == "record_intake":
+        return "SAVED" if result.get("saved") else "NOT_SAVED"
+    if name == "transfer_to_staff":
+        return "QUEUED" if result.get("handoff_id") else "FAILED"
+    if name == "check_report_status":
+        reports = result.get("reports") or []
+        return "READY" if any(r.get("status") == "READY" for r in reports) else ("PENDING" if reports else "NONE")
+    if name == "request_follow_up":
+        return str(result.get("status") or "done")
     return "done"
 
 
@@ -82,6 +102,7 @@ class LiveCallBoard:
             "turns": [],
             "extracted": {},
             "escalation": None,
+            "handoff": None,
             "intent": None,
             "notifications": [],
         }
@@ -124,6 +145,23 @@ class LiveCallBoard:
                 self._notify(call, now, "SMS", "Patient's registered mobile",
                              f"Team VAP Hospital: your appointment has been moved to {ex['appointment']}. "
                              "Your earlier slot is cancelled.")
+            if name == "verify_caller" and res.get("unfinished_from_last_call"):
+                ex["recalled"] = str(res["unfinished_from_last_call"])
+            if name == "record_intake" and res.get("saved"):
+                intake = ex.setdefault("intake", {})
+                for key in res.get("recorded") or []:
+                    if key in _INTAKE_KEYS and args.get(key):
+                        intake[key] = redact_text(str(args[key]))[:200]
+            if name == "transfer_to_staff" and res.get("handoff_id") and not call.get("handoff"):
+                reason = str(args.get("reason") or "CALLER_REQUEST")
+                call["handoff"] = {
+                    "reason": _HANDOFF_LABELS.get(reason, reason),
+                    "summary": redact_text(str(args.get("summary") or ""))[:300],
+                    "at": now.isoformat(),
+                    "handoff_id": res["handoff_id"],
+                }
+                self._notify(call, now, "Queue", "Front desk callback queue",
+                             f"Voice caller needs a person: {call['handoff']['reason']}. Summary is on the Handoffs list.")
             if name == "escalate_to_human_staff" and call["escalation"] is None:
                 call["escalation"] = {
                     "reason": str(args.get("concern_summary") or args.get("reason") or "Caller asked for a person"),
@@ -146,6 +184,8 @@ class LiveCallBoard:
         names = {tc.get("name") for tc in tools}
         if call["escalation"]:
             call["intent"] = "Emergency / handoff"
+        elif call.get("handoff"):
+            call["intent"] = "Staff handoff"
         else:
             for tool in _INTENT_PRIORITY:
                 if tool in names and tool != "verify_caller":

@@ -12,6 +12,7 @@ from app.journeyguard.deps.auth import Actor, assert_journey_access, can_access_
 from app.journeyguard.deps.services import get_booking_service, get_gateway, get_uow_factory
 from app.journeyguard.gateways.hospital_gateway import HospitalGateway
 from app.journeyguard.models import Patient, PatientJourney
+from app.journeyguard.routes.front_desk import latest_intake
 from app.journeyguard.schemas.errors import Forbidden, InvalidTransition, NotFound, ValidationErrorJG
 from app.journeyguard.schemas.journeys import (
     CheckpointIn,
@@ -255,8 +256,10 @@ async def get_patient_record(
         req_items: list[dict[str, Any]] = []
         checkpoint_items: list[dict[str, Any]] = []
         report_links: list[dict[str, Any]] = []
+        intake: dict[str, Any] | None = None
 
         if active_j is not None:
+            intake = await latest_intake(uow, active_j)
             from app.journeyguard.models import AppointmentRequest, JourneyCheckpoint
 
             r_rows = (
@@ -312,7 +315,7 @@ async def get_patient_record(
                     "link_id": str(lr.link_id),
                     "hospital_report_id": lr.hospital_report_id,
                     "test_name": lr.test_name,
-                    "status": lr.status,
+                    "status": lr.last_known_status,
                     "ready_at": lr.ready_at.isoformat() if lr.ready_at else None,
                 }
                 for lr in l_rows
@@ -370,6 +373,7 @@ async def get_patient_record(
         "all_journeys": [_serialize_journey(jr) for jr in j_rows],
         "appointment_requests": req_items,
         "checkpoints": checkpoint_items,
+        "intake": intake,
         "lab_reports": mock_reports or report_links,
         "hospital_appointments": mock_appointments,
         "storage_tables": {

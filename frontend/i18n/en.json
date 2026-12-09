@@ -79,6 +79,7 @@
     "T-PENDING-VERIFY": "I am still checking whether your booking went through. I will only confirm it once the hospital has.",
     "T-LATE-CONFIRMED": "Good news: your appointment with {doctor} on {date} at {time} is now confirmed.",
     "T-REPORT-PENDING": "Your {test} report is not ready yet. I have saved your follow-up request and will contact you when it is ready.",
+    "T-REPORT-STATUS-PENDING": "Your {test} report is not ready yet.",
     "T-REPORT-READY": "Your {test} report is ready. Would you like to book a follow-up with {doctor}?",
     "T-ESCALATION": "What you describe may need urgent attention. I am connecting you with a member of our medical staff now. I cannot assess symptoms. If you feel unsafe or it gets worse, call the emergency number 112 right away.",
     "T-HUMAN-REVIEW": "I have passed your request to our staff and they will contact you. I have not completed it myself.",

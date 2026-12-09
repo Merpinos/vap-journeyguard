@@ -246,10 +246,10 @@ class VoiceAgentBridge:
         reports = data.get("items") or data.get("reports") or []
         if reports:
             rep = reports[0]
-            tpl_id = "T-REPORT-READY" if rep.get("status") == "READY" else "T-REPORT-PENDING"
+            tpl_id = "T-REPORT-READY" if rep.get("status") == "READY" else "T-REPORT-STATUS-PENDING"
             facts = {"test": rep.get("test_name") or "lab", "doctor": doctor_name}
         else:
-            tpl_id = "T-REPORT-PENDING"
+            tpl_id = "T-REPORT-STATUS-PENDING"
             facts = {"test": "lab", "doctor": doctor_name}
         spoken_text, eff_tpl = self.renderer.render(
             tpl_id, facts, verified=True, language=self.language, strict=False

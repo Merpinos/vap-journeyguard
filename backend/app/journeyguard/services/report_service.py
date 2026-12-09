@@ -70,9 +70,20 @@ class ReportService:
             if j is None:
                 raise NotFound("Journey not found")
             assert_journey_access(actor, j, required_scope="REPORT_STATUS")
+            waiting = [l.hospital_report_id for l in await uow.reports.list_for_journey(j.journey_id) if l.last_known_status != "READY"]
+
+        # D1: a caller asking "is my report ready?" gets the lab's answer now, not the last value we saw.
+        # A newly ready report runs the same path as the lab webhook (state moves, follow-up offer, notice).
+        for report_id in waiting:
+            if await self.gateway.get_report_status(report_id) == "READY":
+                await self.on_report_ready(report_id)
+
+        async with self.uow() as uow:
+            j = await uow.journeys.get(journey_id)
+            assert j is not None
             links = await uow.reports.list_for_journey(j.journey_id)
             ready = any(l.last_known_status == "READY" for l in links)
-            tpl = "T-REPORT-READY" if ready else "T-REPORT-PENDING"
+            tpl = "T-REPORT-READY" if ready else "T-REPORT-STATUS-PENDING"
             test_name = links[0].test_name if links and links[0].test_name else "lab"
             return {
                 "reports": [

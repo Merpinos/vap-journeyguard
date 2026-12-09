@@ -10,6 +10,7 @@ from app.journeyguard.config import settings
 from app.journeyguard.routes.appointments import router as appointments_router
 from app.journeyguard.routes.dashboard import router as dashboard_router
 from app.journeyguard.routes.escalations import router as escalations_router
+from app.journeyguard.routes.front_desk import router as front_desk_router
 from app.journeyguard.routes.journeys import router as journeys_router
 from app.journeyguard.routes.recovery import router as recovery_router
 from app.journeyguard.routes.reports import router as reports_router
@@ -80,6 +81,7 @@ def create_app() -> FastAPI:
     # JourneyGuard routes behind JG_ENABLED feature flag (Section 18)
     if settings.JG_ENABLED:
         app.include_router(journeys_router)
+        app.include_router(front_desk_router)
         app.include_router(appointments_router)
         app.include_router(recovery_router)
         app.include_router(escalations_router)
