@@ -16,7 +16,7 @@ export function StateStepper({ steps, lang }: StateStepperProps) {
   return (
     <section
       aria-label={dict.journey_progress_aria}
-      className="rounded-xl border border-[#D0D5DD] bg-white p-5 shadow-sm sm:p-6"
+      className="rounded-xl border border-line bg-card p-5 shadow-sm sm:p-6"
     >
       <ol className="grid grid-cols-1 gap-4 sm:grid-cols-5">
         {steps.map((step) => {
@@ -25,20 +25,20 @@ export function StateStepper({ steps, lang }: StateStepperProps) {
           const isAttention = step.status === "attention";
 
           const circleClass = isDone
-            ? "bg-[#ECFDF3] text-[#1B7F4B] border border-[#1B7F4B]/30"
+            ? "bg-success-surface text-success border border-success/30"
             : isAttention
-              ? "bg-[#FEF3C7] text-[#B45309] border-2 border-[#B45309]"
+              ? "bg-warning-surface text-warning border-2 border-warning"
               : isActive
-                ? "bg-[#EDF5FD] text-[#1D6FB8] border-2 border-[#1D6FB8]"
-                : "bg-[#F2F4F7] text-[#475467] border border-[#D0D5DD]";
+                ? "bg-brand-50 text-brand-800 border-2 border-brand-800"
+                : "bg-surface-2 text-muted border border-line";
 
           const statusTextClass = isDone
-            ? "text-[#1B7F4B]"
+            ? "text-success"
             : isAttention
-              ? "text-[#B45309]"
+              ? "text-warning"
               : isActive
-                ? "text-[#1D6FB8]"
-                : "text-[#475467]";
+                ? "text-brand-800"
+                : "text-muted";
 
           const Icon = isDone
             ? Check
@@ -58,7 +58,7 @@ export function StateStepper({ steps, lang }: StateStepperProps) {
                 <Icon className="h-4 w-4" aria-hidden="true" />
               </span>
               <div>
-                <p className="text-sm font-semibold text-[#0A2540]">
+                <p className="text-sm font-semibold text-brand-900">
                   {dict.step_labels[step.id] || step.label}
                 </p>
                 <p className={`text-xs font-semibold ${statusTextClass}`}>

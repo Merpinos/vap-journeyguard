@@ -678,15 +678,15 @@ export default function VoiceReceptionistPage() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <section className="flex flex-col justify-between gap-4 rounded-xl border border-[#D0D5DD] bg-gradient-to-r from-[#E3EFFA] via-white to-[#F3F8FD] p-5 shadow-sm lg:flex-row lg:items-center">
+      <section className="flex flex-col justify-between gap-4 rounded-xl border border-line bg-card p-5 shadow-sm lg:flex-row lg:items-center">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-bold text-[#0A2540]">
+            <h1 className="text-2xl font-bold text-brand-900">
               Live Voice Receptionist (Vaani)
             </h1>
             <StatusChip state={journeyState} />
           </div>
-          <p className="text-sm text-[#475467]">
+          <p className="text-sm text-muted">
             Hands-free full-duplex voice conversation (Smallest AI Pulse + OpenAI{" "}
             <span className="font-mono text-xs">{status?.llm_model || "gpt-5-nano"}</span> +
             Smallest Lightning TTS) guarded by JourneyGuard.
@@ -697,8 +697,8 @@ export default function VoiceReceptionistPage() {
           <span
             className={`rounded-full px-3 py-1 text-xs font-semibold ${
               status?.speech_configured
-                ? "bg-[#ECFDF3] text-[#1B7F4B]"
-                : "bg-[#FEF3C7] text-[#B45309]"
+                ? "bg-success-surface text-success"
+                : "bg-warning-surface text-warning"
             }`}
           >
             {status?.speech_configured ? "Speech Live (Smallest AI)" : "Speech Offline"}
@@ -706,8 +706,8 @@ export default function VoiceReceptionistPage() {
           <span
             className={`rounded-full px-3 py-1 text-xs font-semibold ${
               status?.llm_configured
-                ? "bg-[#ECFDF3] text-[#1B7F4B]"
-                : "bg-[#FEF3C7] text-[#B45309]"
+                ? "bg-success-surface text-success"
+                : "bg-warning-surface text-warning"
             }`}
           >
             {status?.llm_configured ? "LLM Live (gpt-5-nano)" : "Fallback Mode"}
@@ -715,7 +715,7 @@ export default function VoiceReceptionistPage() {
           {journeyCode && (
             <Link
               href={`/journey/${journeyCode}`}
-              className="rounded-lg border border-[#D0D5DD] bg-white px-3 py-1.5 text-xs font-semibold text-[#123A6B] hover:bg-[#E3EFFA]"
+              className="rounded-lg border border-line bg-card px-3 py-1.5 text-xs font-semibold text-brand-800 hover:bg-brand-100"
             >
               Passport {journeyCode}
             </Link>
@@ -726,7 +726,7 @@ export default function VoiceReceptionistPage() {
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-[#B42318]/30 bg-[#FEF2F2] p-4 text-sm text-[#B42318]"
+          className="rounded-xl border border-danger/30 bg-danger-surface p-4 text-sm text-danger"
         >
           {error}
         </div>
@@ -738,22 +738,22 @@ export default function VoiceReceptionistPage() {
           {/* ChatGPT / Gemini Voice Mode Stage */}
           <section
             aria-label="Continuous live voice stage"
-            className="flex flex-col items-center space-y-5 rounded-2xl border border-[#D0D5DD] bg-gradient-to-b from-[#0A2540] to-[#123A6B] p-8 text-center text-white shadow-md"
+            className="flex flex-col items-center space-y-5 rounded-2xl border border-brand-950 bg-brand-900 p-8 text-center text-white shadow-sm"
           >
             {/* Reactive Orb */}
             <div className="relative flex h-36 w-36 items-center justify-center">
               <div
                 style={{ transform: `scale(${orbScale})` }}
-                className={`flex h-28 w-28 items-center justify-center rounded-full transition-transform duration-150 ${
+                className={`flex h-28 w-28 items-center justify-center rounded-full ring-8 transition-[transform,background-color] duration-150 ${
                   journeyState === "ESCALATED"
-                    ? "bg-[#B42318] shadow-[0_0_40px_rgba(180,35,24,0.65)]"
+                    ? "bg-danger ring-danger/30"
                     : liveState === "speaking"
-                      ? "bg-[#1B7F4B] shadow-[0_0_40px_rgba(27,127,75,0.65)]"
+                      ? "bg-vermilion ring-vermilion/25"
                       : liveState === "user_speaking"
-                        ? "bg-[#1D6FB8] shadow-[0_0_45px_rgba(29,111,184,0.85)]"
+                        ? "bg-canvas ring-canvas/20"
                         : callActive
-                          ? "bg-[#1D6FB8]/80 shadow-[0_0_30px_rgba(29,111,184,0.5)]"
-                          : "bg-white/15"
+                          ? "bg-white/15 ring-white/10"
+                          : "bg-white/10 ring-white/5"
                 }`}
               >
                 {liveState === "speaking" ? (
@@ -761,7 +761,12 @@ export default function VoiceReceptionistPage() {
                 ) : muted ? (
                   <MicOff className="h-10 w-10 text-white/80" aria-hidden="true" />
                 ) : (
-                  <Mic className="h-10 w-10 text-white" aria-hidden="true" />
+                  <Mic
+                    className={`h-10 w-10 ${
+                      journeyState !== "ESCALATED" && liveState === "user_speaking" ? "text-brand-900" : "text-white"
+                    }`}
+                    aria-hidden="true"
+                  />
                 )}
               </div>
             </div>
@@ -784,7 +789,7 @@ export default function VoiceReceptionistPage() {
                               ? "Connecting Call..."
                               : "Listening"}
               </p>
-              <p className="text-xs text-[#E3EFFA]">{stateCaption[liveState]}</p>
+              <p className="text-xs text-brand-100">{stateCaption[liveState]}</p>
             </div>
 
             <VoiceWaveformBars
@@ -799,7 +804,7 @@ export default function VoiceReceptionistPage() {
                   type="button"
                   disabled={liveState === "connecting"}
                   onClick={() => void startLiveCall()}
-                  className="inline-flex min-h-[48px] items-center gap-2 rounded-full bg-[#1B7F4B] px-6 py-2.5 text-sm font-semibold text-white shadow-md hover:opacity-95 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-white"
+                  className="inline-flex min-h-[48px] items-center gap-2 rounded-full bg-action px-6 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-action-hover disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-white"
                 >
                   <Phone className="h-4 w-4" aria-hidden="true" />
                   <span>{liveState === "connecting" ? "Starting..." : "Start Live Call"}</span>
@@ -812,7 +817,7 @@ export default function VoiceReceptionistPage() {
                     onClick={toggleMute}
                     className={`inline-flex min-h-[44px] items-center gap-2 rounded-full border px-4 text-sm font-semibold transition ${
                       muted
-                        ? "border-[#FDE68A] bg-[#FEF3C7] text-[#B45309]"
+                        ? "border-warning-border bg-warning-surface text-warning"
                         : "border-white/30 bg-white/10 text-white hover:bg-white/20"
                     }`}
                   >
@@ -828,7 +833,7 @@ export default function VoiceReceptionistPage() {
                     <button
                       type="button"
                       onClick={interruptAgent}
-                      className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-[#FDE68A] bg-[#FEF3C7] px-4 text-sm font-semibold text-[#B45309]"
+                      className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-warning-border bg-warning-surface px-4 text-sm font-semibold text-warning"
                     >
                       <VolumeX className="h-4 w-4" aria-hidden="true" />
                       <span>Interrupt</span>
@@ -838,7 +843,7 @@ export default function VoiceReceptionistPage() {
                   <button
                     type="button"
                     onClick={endLiveCall}
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#B42318] px-5 text-sm font-semibold text-white hover:opacity-90"
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-danger px-5 text-sm font-semibold text-white hover:opacity-90"
                   >
                     <PhoneOff className="h-4 w-4" aria-hidden="true" />
                     <span>End Call</span>
@@ -847,7 +852,7 @@ export default function VoiceReceptionistPage() {
               )}
 
               <div className="flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1">
-                <label htmlFor="voice-lang-select" className="text-[11px] font-semibold text-[#E3EFFA]">
+                <label htmlFor="voice-lang-select" className="text-[11px] font-semibold text-brand-100">
                   Lang
                 </label>
                 <select
@@ -856,13 +861,13 @@ export default function VoiceReceptionistPage() {
                   onChange={(e) => setLanguageHint(e.target.value as "en" | "hi" | "hinglish")}
                   className="bg-transparent text-xs font-semibold text-white focus:outline-none"
                 >
-                  <option value="hinglish" className="text-[#0A2540]">
+                  <option value="hinglish" className="text-brand-900">
                     Auto Hinglish
                   </option>
-                  <option value="en" className="text-[#0A2540]">
+                  <option value="en" className="text-brand-900">
                     English
                   </option>
-                  <option value="hi" className="text-[#0A2540]">
+                  <option value="hi" className="text-brand-900">
                     Hindi (हिन्दी)
                   </option>
                 </select>
@@ -873,10 +878,10 @@ export default function VoiceReceptionistPage() {
           {/* Live Streaming Conversation Feed */}
           <section
             aria-label="Voice call transcript"
-            className="space-y-3 rounded-xl border border-[#D0D5DD] bg-white p-5 shadow-sm"
+            className="space-y-3 rounded-xl border border-line bg-card p-5 shadow-sm"
           >
-            <div className="flex items-center justify-between border-b border-[#E4E7EC] pb-3">
-              <h2 className="text-base font-bold text-[#0A2540]">Live Call Transcript</h2>
+            <div className="flex items-center justify-between border-b border-line-soft pb-3">
+              <h2 className="text-base font-bold text-brand-900">Live Call Transcript</h2>
               <TruthBadge level={hasVerifiedBooking ? "VERIFIED" : "RECORDED"} />
             </div>
 
@@ -884,29 +889,29 @@ export default function VoiceReceptionistPage() {
               {turns.map((turn) => (
                 <div
                   key={turn.id}
-                  className="space-y-2 border-b border-[#E4E7EC] pb-3 last:border-0"
+                  className="space-y-2 border-b border-line-soft pb-3 last:border-0"
                 >
-                  <div className="rounded-lg bg-[#F3F8FD] p-3">
-                    <p className="text-xs font-semibold text-[#475467]">
+                  <div className="rounded-lg bg-canvas p-3">
+                    <p className="text-xs font-semibold text-muted">
                       Caller ({turn.language})
                     </p>
-                    <p className="mt-0.5 text-sm text-[#101828]">{turn.userText}</p>
+                    <p className="mt-0.5 text-sm text-ink">{turn.userText}</p>
                   </div>
 
                   <div
                     className={`rounded-lg p-3 ${
                       turn.safetyTrigger?.must_escalate
-                        ? "border border-[#B42318]/40 bg-[#FEF2F2]"
-                        : "border border-[#D0D5DD] bg-white"
+                        ? "border border-danger/40 bg-danger-surface"
+                        : "border border-line bg-card"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <p className="text-xs font-semibold text-[#123A6B]">
+                      <p className="text-xs font-semibold text-brand-800">
                         Vaani (AI Receptionist)
                       </p>
                       <div className="flex items-center gap-2">
                         {turn.latencies.total_ms !== undefined && (
-                          <span className="font-mono text-[11px] text-[#475467]">
+                          <span className="font-mono text-[11px] text-muted">
                             {turn.latencies.total_ms} ms
                           </span>
                         )}
@@ -914,7 +919,7 @@ export default function VoiceReceptionistPage() {
                           <button
                             type="button"
                             onClick={() => playerRef.current?.enqueue(turn.audioB64!)}
-                            className="inline-flex h-7 items-center gap-1 rounded-md border border-[#D0D5DD] px-2 text-xs font-semibold text-[#0A2540] hover:bg-[#E3EFFA]"
+                            className="inline-flex h-7 items-center gap-1 rounded-md border border-line px-2 text-xs font-semibold text-brand-900 hover:bg-brand-100"
                           >
                             <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
                             Replay
@@ -922,13 +927,13 @@ export default function VoiceReceptionistPage() {
                         )}
                       </div>
                     </div>
-                    <p className="mt-1 text-sm text-[#101828]">{turn.replyText}</p>
+                    <p className="mt-1 text-sm text-ink">{turn.replyText}</p>
                   </div>
                 </div>
               ))}
 
               {turns.length === 0 && (
-                <p className="py-6 text-center text-sm text-[#475467]">
+                <p className="py-6 text-center text-sm text-muted">
                   Start a live call above to talk naturally, or open Demo Shortcuts below.
                 </p>
               )}
@@ -936,17 +941,17 @@ export default function VoiceReceptionistPage() {
           </section>
 
           {/* Optional Collapsed Keyboard / Judge Presets */}
-          <details className="rounded-xl border border-[#D0D5DD] bg-white p-4 shadow-sm">
-            <summary className="flex cursor-pointer items-center justify-between text-xs font-semibold uppercase tracking-wide text-[#475467]">
+          <details className="rounded-xl border border-line bg-card p-4 shadow-sm">
+            <summary className="flex cursor-pointer items-center justify-between text-xs font-semibold uppercase tracking-wide text-muted">
               <span>Demo Shortcuts &amp; Keyboard Fallback (Silent Room Mode)</span>
               <ChevronDown className="h-4 w-4" aria-hidden="true" />
             </summary>
 
-            <div className="mt-3 space-y-3 border-t border-[#E4E7EC] pt-3">
+            <div className="mt-3 space-y-3 border-t border-line-soft pt-3">
               <div className="space-y-3">
                 {DEMO_JOURNEYS.map((journey) => (
                   <div key={journey.title} className="space-y-1.5">
-                    <p className="text-xs font-bold text-[#0A2540]">{journey.title}</p>
+                    <p className="text-xs font-bold text-brand-900">{journey.title}</p>
                     <div className="flex flex-wrap gap-2">
                       {journey.steps.map((step) => (
                         <button
@@ -976,8 +981,8 @@ export default function VoiceReceptionistPage() {
                           }}
                           className={`min-h-[38px] rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-50 ${
                             step.action
-                              ? "border-dashed border-[#98A2B3] bg-white text-[#475467] hover:bg-[#F9FAFB]"
-                              : "border-[#D0D5DD] bg-[#F3F8FD] text-[#123A6B] hover:bg-[#E3EFFA]"
+                              ? "border-dashed border-faint bg-card text-muted hover:bg-surface-3"
+                              : "border-line bg-canvas text-brand-800 hover:bg-brand-100"
                           }`}
                         >
                           {step.label}
@@ -987,7 +992,7 @@ export default function VoiceReceptionistPage() {
                   </div>
                 ))}
                 {demoNotice && (
-                  <p role="status" className="rounded-md bg-[#ECFDF3] px-3 py-2 text-xs font-semibold text-[#1B7F4B]">
+                  <p role="status" className="rounded-md bg-success-surface px-3 py-2 text-xs font-semibold text-success">
                     {demoNotice}
                   </p>
                 )}
@@ -1003,12 +1008,12 @@ export default function VoiceReceptionistPage() {
                   value={inputText}
                   onChange={(e) => setInputText(e.target.value)}
                   placeholder="Optional text fallback in English, Hindi, or Hinglish..."
-                  className="min-h-[40px] flex-1 rounded-lg border border-[#D0D5DD] bg-white px-3 text-sm"
+                  className="min-h-[40px] flex-1 rounded-lg border border-line bg-card px-3 text-sm"
                 />
                 <button
                   type="submit"
                   disabled={!inputText.trim() || busyFallback}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#1D6FB8] px-4 text-sm font-semibold text-white hover:bg-[#123A6B] disabled:opacity-50"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-cobalt px-4 text-sm font-semibold text-white hover:bg-cobalt-hover disabled:opacity-50"
                 >
                   <Send className="h-4 w-4" aria-hidden="true" />
                   <span>Send</span>
@@ -1022,18 +1027,18 @@ export default function VoiceReceptionistPage() {
         <div className="space-y-4 xl:col-span-5">
           <section
             aria-label="Caller Identity Switcher"
-            className="space-y-2.5 rounded-xl border border-[#D0D5DD] bg-white p-5 shadow-sm"
+            className="space-y-2.5 rounded-xl border border-line bg-card p-5 shadow-sm"
           >
             <div className="flex items-center justify-between">
-              <h2 className="flex items-center gap-2 text-base font-bold text-[#0A2540]">
-                <UserCheck className="h-4 w-4 text-[#123A6B]" aria-hidden="true" />
+              <h2 className="flex items-center gap-2 text-base font-bold text-brand-900">
+                <UserCheck className="h-4 w-4 text-brand-800" aria-hidden="true" />
                 Active Caller Identity
               </h2>
               <button
                 type="button"
                 disabled={refreshingData}
                 onClick={() => void refreshHospitalData()}
-                className="inline-flex min-h-[32px] items-center gap-1 rounded-md border border-[#D0D5DD] px-2.5 text-xs font-semibold text-[#123A6B] hover:bg-[#F3F8FD] disabled:opacity-50"
+                className="inline-flex min-h-[32px] items-center gap-1 rounded-md border border-line px-2.5 text-xs font-semibold text-brand-800 hover:bg-canvas disabled:opacity-50"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${refreshingData ? "animate-spin" : ""}`} aria-hidden="true" />
                 <span>Refresh DB</span>
@@ -1041,19 +1046,19 @@ export default function VoiceReceptionistPage() {
               <button
                 type="button"
                 onClick={() => handleSwitchCaller("__NEW__")}
-                className="inline-flex min-h-[32px] items-center gap-1 rounded-md border border-[#D0D5DD] px-2.5 text-xs font-semibold text-[#123A6B] hover:bg-[#F3F8FD]"
+                className="inline-flex min-h-[32px] items-center gap-1 rounded-md border border-line px-2.5 text-xs font-semibold text-brand-800 hover:bg-canvas"
               >
                 New call
               </button>
             </div>
-            <label htmlFor="caller-identity-select" className="block text-xs font-semibold text-[#475467]">
+            <label htmlFor="caller-identity-select" className="block text-xs font-semibold text-muted">
               Caller (staff may pre-select a known patient)
             </label>
             <select
               id="caller-identity-select"
               value={patientId || "__NEW__"}
               onChange={(e) => handleSwitchCaller(e.target.value)}
-              className="min-h-[42px] w-full rounded-lg border border-[#D0D5DD] bg-white px-3 text-sm font-medium text-[#101828]"
+              className="min-h-[42px] w-full rounded-lg border border-line bg-card px-3 text-sm font-medium text-ink"
             >
               <option value="__NEW__">Incoming caller (identified by phone + name during the call)</option>
               {patients.map((p) => (
@@ -1071,16 +1076,16 @@ export default function VoiceReceptionistPage() {
 
           <section
             aria-label="Stored PostgreSQL Patient Record"
-            className="space-y-3 rounded-xl border border-[#D0D5DD] bg-white p-5 shadow-sm"
+            className="space-y-3 rounded-xl border border-line bg-card p-5 shadow-sm"
           >
             <div className="flex items-center justify-between gap-2">
-              <h2 className="flex items-center gap-2 text-base font-bold text-[#0A2540]">
-                <Database className="h-4 w-4 text-[#1B7F4B]" aria-hidden="true" />
+              <h2 className="flex items-center gap-2 text-base font-bold text-brand-900">
+                <Database className="h-4 w-4 text-success" aria-hidden="true" />
                 Stored Patient Data (PostgreSQL)
               </h2>
               <TruthBadge level="VERIFIED" />
             </div>
-            <p className="text-[11px] text-[#475467]">
+            <p className="text-[11px] text-muted">
               Live tables: <span className="font-mono">public.patients</span>,{" "}
               <span className="font-mono">journeyguard.patient_journeys</span>,{" "}
               <span className="font-mono">journeyguard.appointment_requests</span>,{" "}
@@ -1089,14 +1094,14 @@ export default function VoiceReceptionistPage() {
 
             {patientRecord ? (
               <div className="space-y-3 text-xs">
-                <div className="rounded-lg border border-[#E4E7EC] bg-[#F8FAFC] p-3">
+                <div className="rounded-lg border border-line-soft bg-surface-3 p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-bold text-[#0A2540]">
+                    <span className="font-bold text-brand-900">
                       {patientRecord.patient.full_name} ({patientRecord.patient.patient_id})
                     </span>
                     <StatusChip state={patientRecord.journey?.state || "REGISTERED"} />
                   </div>
-                  <p className="mt-1 text-[#475467]">
+                  <p className="mt-1 text-muted">
                     Phone: <span className="font-mono">{patientRecord.patient.phone || "N/A"}</span> ·
                     Journey: <span className="font-mono">{patientRecord.journey?.journey_code || "None"}</span> ·
                     Language: <span className="font-mono uppercase">{patientRecord.patient.language}</span>
@@ -1104,11 +1109,11 @@ export default function VoiceReceptionistPage() {
                 </div>
 
                 <div>
-                  <h3 className="font-semibold uppercase tracking-wide text-[#475467]">
+                  <h3 className="font-semibold uppercase tracking-wide text-muted">
                     Verified Appointments ({patientRecord.appointment_requests.length})
                   </h3>
                   {patientRecord.appointment_requests.length === 0 ? (
-                    <p className="mt-1 text-[#475467]">
+                    <p className="mt-1 text-muted">
                       No booked slots yet for this caller. Ask Vaani to book any Indian doctor!
                     </p>
                   ) : (
@@ -1116,17 +1121,17 @@ export default function VoiceReceptionistPage() {
                       {patientRecord.appointment_requests.map((req) => (
                         <li
                           key={req.request_id}
-                          className="rounded-lg border border-[#A6F4C5] bg-[#ECFDF3] p-2.5 text-[#0A2540]"
+                          className="rounded-lg border border-success-border bg-success-surface p-2.5 text-brand-900"
                         >
                           <div className="flex items-center justify-between gap-2 font-semibold">
                             <span>
                               {req.doctor_name || req.doctor_id} ({req.department || "OPD"})
                             </span>
-                            <span className="font-mono text-[11px] text-[#1B7F4B]">
+                            <span className="font-mono text-[11px] text-success">
                               {req.status} {req.hospital_appointment_id ? `· ${req.hospital_appointment_id}` : ""}
                             </span>
                           </div>
-                          <p className="mt-0.5 text-[11px] text-[#475467]">
+                          <p className="mt-0.5 text-[11px] text-muted">
                             Slot: <span className="font-mono">{req.slot_id}</span>{" "}
                             {req.display_time_ist ? `· ${req.display_time_ist}` : ""}
                           </p>
@@ -1138,12 +1143,12 @@ export default function VoiceReceptionistPage() {
 
                 {patientRecord.intake && Object.keys(patientRecord.intake.fields).length > 0 && (
                   <div>
-                    <h3 className="font-semibold uppercase tracking-wide text-[#475467]">Pre-visit intake</h3>
-                    <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-md bg-[#F3F8FD] px-2.5 py-1.5">
+                    <h3 className="font-semibold uppercase tracking-wide text-muted">Pre-visit intake</h3>
+                    <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-md bg-canvas px-2.5 py-1.5">
                       {Object.entries(patientRecord.intake.fields).map(([k, v]) => (
                         <div key={k} className="contents">
-                          <dt className="font-semibold text-[#475467]">{INTAKE_LABELS[k] || k}</dt>
-                          <dd className="text-[#0A2540]">{v}</dd>
+                          <dt className="font-semibold text-muted">{INTAKE_LABELS[k] || k}</dt>
+                          <dd className="text-brand-900">{v}</dd>
                         </div>
                       ))}
                     </dl>
@@ -1152,14 +1157,14 @@ export default function VoiceReceptionistPage() {
 
                 {patientRecord.lab_reports.length > 0 && (
                   <div>
-                    <h3 className="font-semibold uppercase tracking-wide text-[#475467]">
+                    <h3 className="font-semibold uppercase tracking-wide text-muted">
                       Lab Reports ({patientRecord.lab_reports.length})
                     </h3>
                     <ul className="mt-1.5 space-y-1">
                       {patientRecord.lab_reports.map((rep, idx) => (
                         <li
                           key={rep.report_id || rep.link_id || idx}
-                          className="flex items-center justify-between rounded-md bg-[#F3F8FD] px-2.5 py-1.5"
+                          className="flex items-center justify-between rounded-md bg-canvas px-2.5 py-1.5"
                         >
                           <span>
                             {rep.test_name} ({rep.report_id || rep.hospital_report_id})
@@ -1167,8 +1172,8 @@ export default function VoiceReceptionistPage() {
                           <span
                             className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-bold ${
                               rep.status === "READY"
-                                ? "bg-[#ECFDF3] text-[#1B7F4B]"
-                                : "bg-[#FEF3C7] text-[#B45309]"
+                                ? "bg-success-surface text-success"
+                                : "bg-warning-surface text-warning"
                             }`}
                           >
                             {rep.status}
@@ -1180,24 +1185,24 @@ export default function VoiceReceptionistPage() {
                 )}
               </div>
             ) : (
-              <p className="rounded-lg bg-[#F8FAFC] p-3 text-xs text-[#475467]">
+              <p className="rounded-lg bg-surface-3 p-3 text-xs text-muted">
                 Unregistered caller session — introduce yourself by voice (e.g., &quot;My name is Riya Patel&quot;) to create a live row in PostgreSQL.
               </p>
             )}
           </section>
 
-          <section className="space-y-3 rounded-xl border border-[#D0D5DD] bg-white p-5 shadow-sm">
-            <h2 className="text-base font-bold text-[#0A2540]">Live Orchestration Telemetry</h2>
+          <section className="space-y-3 rounded-xl border border-line bg-card p-5 shadow-sm">
+            <h2 className="text-base font-bold text-brand-900">Live Orchestration Telemetry</h2>
             <dl className="grid grid-cols-2 gap-3 text-xs">
-              <div className="rounded-lg bg-[#F3F8FD] p-3">
-                <dt className="font-semibold text-[#475467]">Patient ID</dt>
-                <dd className="mt-1 font-mono font-semibold text-[#0A2540]">
+              <div className="rounded-lg bg-canvas p-3">
+                <dt className="font-semibold text-muted">Patient ID</dt>
+                <dd className="mt-1 font-mono font-semibold text-brand-900">
                   {patientId || "NEW_CALLER"}
                 </dd>
               </div>
-              <div className="rounded-lg bg-[#F3F8FD] p-3">
-                <dt className="font-semibold text-[#475467]">Journey Code</dt>
-                <dd className="mt-1 font-mono font-semibold text-[#0A2540]">
+              <div className="rounded-lg bg-canvas p-3">
+                <dt className="font-semibold text-muted">Journey Code</dt>
+                <dd className="mt-1 font-mono font-semibold text-brand-900">
                   {journeyCode || "Pending"}
                 </dd>
               </div>
@@ -1206,7 +1211,7 @@ export default function VoiceReceptionistPage() {
             {latestTurn?.safetyTrigger && (
               <div
                 role="alert"
-                className="flex items-start gap-2.5 rounded-lg border border-[#B42318]/40 bg-[#FEF2F2] p-3 text-xs text-[#B42318]"
+                className="flex items-start gap-2.5 rounded-lg border border-danger/40 bg-danger-surface p-3 text-xs text-danger"
               >
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 <div>
@@ -1233,60 +1238,60 @@ export default function VoiceReceptionistPage() {
             )}
 
             <div>
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-[#475467]">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">
                 Executed Backend Tools (Last Turn)
               </h3>
               <ul className="mt-2 space-y-1.5 text-xs">
                 {(latestTurn?.toolCalls || []).map((tc, idx) => (
-                  <li key={idx} className="rounded-lg bg-[#F3F8FD] px-3 py-2 font-mono text-[#0A2540]">
+                  <li key={idx} className="rounded-lg bg-canvas px-3 py-2 font-mono text-brand-900">
                     {tc.name}
                   </li>
                 ))}
                 {(latestTurn?.toolCalls || []).length === 0 && (
-                  <li className="text-[#475467]">No backend tool calls in last turn.</li>
+                  <li className="text-muted">No backend tool calls in last turn.</li>
                 )}
               </ul>
             </div>
 
             <div>
-              <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[#475467]">
+              <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted">
                 <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
                 Grounded Knowledge Sources
               </h3>
               <ul className="mt-2 space-y-1.5 text-xs">
                 {(latestTurn?.groundedSources || []).map((src) => (
-                  <li key={src.doc_id} className="rounded-lg border border-[#D0D5DD] p-2.5">
-                    <p className="font-semibold text-[#0A2540]">{src.title}</p>
-                    <p className="font-mono text-[11px] text-[#475467]">{src.doc_id}</p>
+                  <li key={src.doc_id} className="rounded-lg border border-line p-2.5">
+                    <p className="font-semibold text-brand-900">{src.title}</p>
+                    <p className="font-mono text-[11px] text-muted">{src.doc_id}</p>
                   </li>
                 ))}
                 {(latestTurn?.groundedSources || []).length === 0 && (
-                  <li className="text-[#475467]">Ask about prep, timings, or policies to retrieve sources.</li>
+                  <li className="text-muted">Ask about prep, timings, or policies to retrieve sources.</li>
                 )}
               </ul>
             </div>
           </section>
 
-          <section className="space-y-3 rounded-xl border border-[#D0D5DD] bg-white p-5 shadow-sm">
-            <h2 className="flex items-center gap-2 text-base font-bold text-[#0A2540]">
-              <Cpu className="h-4 w-4 text-[#123A6B]" aria-hidden="true" />
+          <section className="space-y-3 rounded-xl border border-line bg-card p-5 shadow-sm">
+            <h2 className="flex items-center gap-2 text-base font-bold text-brand-900">
+              <Cpu className="h-4 w-4 text-brand-800" aria-hidden="true" />
               AI vs. Deterministic Boundary
             </h2>
             <div className="space-y-2 text-xs">
-              <div className="rounded-lg bg-[#EDF5FD] p-3">
-                <p className="font-semibold text-[#123A6B]">Probabilistic AI Components</p>
-                <p className="mt-1 text-[#475467]">
+              <div className="rounded-lg bg-brand-50 p-3">
+                <p className="font-semibold text-brand-800">Probabilistic AI Components</p>
+                <p className="mt-1 text-muted">
                   Smallest Pulse STT · OpenAI {status?.llm_model || "gpt-5-nano"} intent &amp;
                   Hinglish dialogue · {status?.embedding_model || "text-embedding-3-small"} policy
                   retrieval · Smallest Lightning v3.1 TTS
                 </p>
               </div>
-              <div className="rounded-lg bg-[#ECFDF3] p-3">
-                <p className="flex items-center gap-1.5 font-semibold text-[#1B7F4B]">
+              <div className="rounded-lg bg-success-surface p-3">
+                <p className="flex items-center gap-1.5 font-semibold text-success">
                   <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
                   Deterministic Reliability &amp; Clinical Safety
                 </p>
-                <p className="mt-1 text-[#101828]">
+                <p className="mt-1 text-ink">
                   PostgreSQL 18-state machine · ClinicalSafetyCircuitBreaker (red-flag &amp; diagnosis
                   block) · G1 verified-only confirmations · G2 4-layer idempotency · Staff human
                   handoff
@@ -1300,16 +1305,16 @@ export default function VoiceReceptionistPage() {
       {/* 10-Department Indian Doctors & Live Time Slots Directory */}
       <section
         aria-label="Indian Doctors and Live Time Slots Directory"
-        className="space-y-4 rounded-xl border border-[#D0D5DD] bg-white p-5 shadow-sm"
+        className="space-y-4 rounded-xl border border-line bg-card p-5 shadow-sm"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="flex items-center gap-2 text-lg font-bold text-[#0A2540]">
-              <CalendarClock className="h-5 w-5 text-[#123A6B]" aria-hidden="true" />
+            <h2 className="flex items-center gap-2 text-lg font-bold text-brand-900">
+              <CalendarClock className="h-5 w-5 text-brand-800" aria-hidden="true" />
               Indian Doctors &amp; Live Time Slots ({slots.filter((s) => s.status === "OPEN").length}{" "}
               OPEN / {slots.length} Total)
             </h2>
-            <p className="text-xs text-[#475467]">
+            <p className="text-xs text-muted">
               Speak any doctor&apos;s name, department, or IST time slot to Vaani — or click an OPEN
               slot pill below to book directly through JourneyGuard.
             </p>
@@ -1322,8 +1327,8 @@ export default function VoiceReceptionistPage() {
                 onClick={() => setSelectedDept(dept)}
                 className={`min-h-[34px] rounded-full px-3 text-xs font-semibold transition ${
                   selectedDept === dept
-                    ? "bg-[#123A6B] text-white"
-                    : "border border-[#D0D5DD] bg-[#F8FAFC] text-[#475467] hover:bg-[#E3EFFA]"
+                    ? "bg-brand-800 text-white"
+                    : "border border-line bg-surface-3 text-muted hover:bg-brand-100"
                 }`}
               >
                 {dept}
@@ -1336,16 +1341,16 @@ export default function VoiceReceptionistPage() {
           {groupedDoctors.map((doc) => (
             <article
               key={doc.doctor_id}
-              className="rounded-xl border border-[#E4E7EC] bg-[#F8FAFC] p-4"
+              className="rounded-xl border border-line-soft bg-surface-3 p-4"
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <h3 className="text-sm font-bold text-[#0A2540]">{doc.doctor_name}</h3>
-                  <p className="text-xs font-medium text-[#1D6FB8]">
+                  <h3 className="text-sm font-bold text-brand-900">{doc.doctor_name}</h3>
+                  <p className="text-xs font-medium text-cobalt">
                     {doc.department} · <span className="font-mono">{doc.doctor_id}</span>
                   </p>
                 </div>
-                <span className="rounded-full bg-[#E3EFFA] px-2 py-0.5 text-[11px] font-semibold text-[#123A6B]">
+                <span className="rounded-full bg-brand-100 px-2 py-0.5 text-[11px] font-semibold text-brand-800">
                   {doc.items.filter((s) => s.status === "OPEN").length} open
                 </span>
               </div>
@@ -1373,8 +1378,8 @@ export default function VoiceReceptionistPage() {
                       }
                       className={`min-h-[32px] rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
                         isOpen
-                          ? "border-[#A6F4C5] bg-[#ECFDF3] text-[#1B7F4B] hover:bg-[#D1FAE5]"
-                          : "cursor-not-allowed border-[#D0D5DD] bg-[#F2F4F7] text-[#667085] line-through"
+                          ? "border-success-border bg-success-surface text-success hover:bg-success-tint"
+                          : "cursor-not-allowed border-line bg-surface-2 text-subtle line-through"
                       }`}
                     >
                       {label} · {isOpen ? "OPEN" : "BOOKED"}
@@ -1385,7 +1390,7 @@ export default function VoiceReceptionistPage() {
             </article>
           ))}
           {groupedDoctors.length === 0 && (
-            <p className="col-span-full py-4 text-center text-sm text-[#475467]">
+            <p className="col-span-full py-4 text-center text-sm text-muted">
               Loading hospital doctors &amp; IST time slots from PostgreSQL...
             </p>
           )}

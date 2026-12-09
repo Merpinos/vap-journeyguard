@@ -60,10 +60,10 @@ export function HandoffsPanel({ handoffs, busyId, onResolve, onOpenJourney, onTe
   };
 
   return (
-    <section className="overflow-hidden rounded-xl border border-[#D0D5DD] bg-white shadow-sm">
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E7EC] px-5 py-4">
-        <h2 className="flex items-center gap-2 text-lg font-bold text-[#0A2540]">
-          <UserRound className="h-5 w-5 text-[#3538CD]" aria-hidden /> Callers waiting for a person
+    <section className="overflow-hidden rounded-xl border border-line bg-card shadow-sm">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line-soft px-5 py-4">
+        <h2 className="flex items-center gap-2 text-lg font-bold text-brand-900">
+          <UserRound className="h-5 w-5 text-care" aria-hidden /> Callers waiting for a person
         </h2>
         <div className="flex items-center gap-3">
           {onTestDeskPhone && (
@@ -71,54 +71,54 @@ export function HandoffsPanel({ handoffs, busyId, onResolve, onOpenJourney, onTe
               type="button"
               onClick={testDeskPhone}
               disabled={testing}
-              className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-[#D0D5DD] bg-white px-2.5 text-xs font-semibold text-[#0A2540] hover:bg-[#F3F8FD] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[#1D6FB8]"
+              className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 text-xs font-semibold text-brand-900 hover:bg-canvas disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-cobalt"
             >
               <BellRing className="h-3.5 w-3.5" aria-hidden /> {testing ? "Sending…" : "Test desk phone"}
             </button>
           )}
-          <span className="text-xs font-semibold text-[#475467]">{handoffs.length} waiting</span>
+          <span className="text-xs font-semibold text-muted">{handoffs.length} waiting</span>
         </div>
       </header>
       {deskMessage && (
-        <p role="status" className="border-b border-[#E4E7EC] bg-[#F9FAFB] px-5 py-2 text-xs text-[#475467]">
+        <p role="status" className="border-b border-line-soft bg-surface-3 px-5 py-2 text-xs text-muted">
           {deskMessage}
         </p>
       )}
       {handoffs.length === 0 ? (
-        <p className="p-5 text-sm text-[#475467]">
+        <p className="p-5 text-sm text-muted">
           No one is waiting. When a caller asks for a person, or is upset or confused, the receptionist queues them
           here with a summary so they do not have to repeat themselves.
         </p>
       ) : (
-        <ul className="divide-y divide-[#E4E7EC]">
+        <ul className="divide-y divide-line-soft">
           {handoffs.map((h) => {
             const note = notes[h.handoff_id] ?? "";
             const pending = unfinished(h.unfinished_request);
             return (
               <li key={h.handoff_id} className="space-y-2 p-4">
                 <div className="flex flex-wrap items-center gap-2">
-                  <p className="text-sm font-bold text-[#0A2540]">{h.caller_name || "Unidentified caller"}</p>
-                  <span className="rounded-md bg-[#EEF4FF] px-2 py-0.5 text-xs font-semibold text-[#3538CD]">
+                  <p className="text-sm font-bold text-brand-900">{h.caller_name || "Unidentified caller"}</p>
+                  <span className="rounded-md bg-care-surface px-2 py-0.5 text-xs font-semibold text-care">
                     {REASON_LABEL[h.reason] || h.reason}
                   </span>
-                  <span className="text-xs text-[#667085]">
+                  <span className="text-xs text-subtle">
                     {h.journey_code} · waiting {waited(h.waiting_s)}
                   </span>
                 </div>
-                {h.summary && <p className="text-sm text-[#344054]">{h.summary}</p>}
+                {h.summary && <p className="text-sm text-ink-2">{h.summary}</p>}
                 {(h.callback_phone || h.desk_alert) && (
                   <div className="flex flex-wrap items-center gap-2 text-xs">
                     {h.callback_phone && (
                       <a
                         href={`tel:${h.callback_phone}`}
-                        className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-[#B2CCFF] bg-[#EEF4FF] px-2.5 font-semibold text-[#3538CD] hover:bg-[#E0EAFF] focus-visible:outline-2 focus-visible:outline-[#1D6FB8]"
+                        className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-care-border bg-care-surface px-2.5 font-semibold text-care hover:bg-care-surface focus-visible:outline-2 focus-visible:outline-cobalt"
                       >
                         <Phone className="h-3.5 w-3.5" aria-hidden /> Call back {prettyPhone(h.callback_phone)}
                       </a>
                     )}
                     {h.desk_alert && (
                       <span
-                        className={`font-semibold ${h.desk_alert.status === "SENT" ? "text-[#1B7F4B]" : "text-[#B42318]"}`}
+                        className={`font-semibold ${h.desk_alert.status === "SENT" ? "text-success" : "text-danger"}`}
                       >
                         {h.desk_alert.status === "SENT"
                           ? `Desk phone alerted at ${clock(h.desk_alert.at)}`
@@ -128,7 +128,7 @@ export function HandoffsPanel({ handoffs, busyId, onResolve, onOpenJourney, onTe
                   </div>
                 )}
                 {pending && (
-                  <p className="text-xs text-[#475467]">
+                  <p className="text-xs text-muted">
                     <span className="font-semibold">Unfinished request:</span> {pending}
                   </p>
                 )}
@@ -141,13 +141,13 @@ export function HandoffsPanel({ handoffs, busyId, onResolve, onOpenJourney, onTe
                     value={note}
                     onChange={(e) => setNotes((prev) => ({ ...prev, [h.handoff_id]: e.target.value }))}
                     placeholder="What was done (required)"
-                    className="min-h-[36px] min-w-[220px] flex-1 rounded-lg border border-[#D0D5DD] px-3 text-sm"
+                    className="min-h-[36px] min-w-[220px] flex-1 rounded-lg border border-line px-3 text-sm"
                   />
                   <button
                     type="button"
                     disabled={!note.trim() || busyId === h.handoff_id}
                     onClick={() => onResolve(h.handoff_id, note.trim())}
-                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#1B7F4B] px-3 text-sm font-semibold text-white hover:bg-[#166A3F] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[#1D6FB8]"
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-action px-3 text-sm font-semibold text-white hover:bg-action-hover disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-cobalt"
                   >
                     <CheckCircle2 className="h-4 w-4" aria-hidden /> Spoke to caller
                   </button>
@@ -155,7 +155,7 @@ export function HandoffsPanel({ handoffs, busyId, onResolve, onOpenJourney, onTe
                     <button
                       type="button"
                       onClick={() => onOpenJourney(h.journey_id)}
-                      className="min-h-[36px] rounded-lg border border-[#D0D5DD] bg-white px-3 text-sm font-semibold text-[#0A2540] hover:bg-[#F3F8FD] focus-visible:outline-2 focus-visible:outline-[#1D6FB8]"
+                      className="min-h-[36px] rounded-lg border border-line bg-card px-3 text-sm font-semibold text-brand-900 hover:bg-canvas focus-visible:outline-2 focus-visible:outline-cobalt"
                     >
                       Open journey
                     </button>

@@ -18,7 +18,7 @@ export function ResultBanner({
     return (
       <div
         role="alert"
-        className="flex items-center gap-3 rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-4 text-sm font-semibold text-[#B42318]"
+        className="flex items-center gap-3 rounded-xl border border-danger-border bg-danger-surface p-4 text-sm font-semibold text-danger"
       >
         <AlertTriangle className="h-5 w-5 shrink-0" aria-hidden="true" />
         <span>Backend error: {errorMessage}</span>
@@ -34,9 +34,9 @@ export function ResultBanner({
     return (
       <div
         role="status"
-        className="flex items-center gap-3 rounded-xl border border-[#B2DDFF] bg-[#EFF8FF] p-4 text-sm font-semibold text-[#123A6B]"
+        className="flex items-center gap-3 rounded-xl border border-info-border bg-info-surface p-4 text-sm font-semibold text-info"
       >
-        <Info className="h-5 w-5 shrink-0 text-[#1D6FB8]" aria-hidden="true" />
+        <Info className="h-5 w-5 shrink-0 text-cobalt" aria-hidden="true" />
         <span>
           Step-by-step run ready — inject a fault or trigger an action on the left, or click Auto-Run Full Scenario.
         </span>
@@ -49,8 +49,8 @@ export function ResultBanner({
       role="status"
       className={`flex items-center gap-3 rounded-xl border p-4 text-sm font-semibold ${
         allPassed
-          ? "border-[#A6F4C5] bg-[#ECFDF3] text-[#1B7F4B]"
-          : "border-[#FDE68A] bg-[#FEF3C7] text-[#B45309]"
+          ? "border-success-border bg-success-surface text-success"
+          : "border-warning-border bg-warning-surface text-warning"
       }`}
     >
       {allPassed ? (
