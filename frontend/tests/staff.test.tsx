@@ -318,6 +318,62 @@ describe("FE-03 Staff Dashboard Escalations & FE-02 Multi-Screen Accessibility",
     expect(screen.getByText(/Pager → On-call front desk/)).toBeInTheDocument();
   });
 
+  it("Handoffs: a caller waiting for a person is listed with the summary and can be closed with a note", async () => {
+    let open = true;
+    const base = installDefaultFetchMock();
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/handoffs")) {
+        const items = open
+          ? [
+              {
+                handoff_id: "task-1",
+                journey_id: "11111111-1111-1111-1111-111111111111",
+                journey_code: "JRN-2001",
+                caller_name: "Kabir Mehta",
+                reason: "CALLER_REQUEST",
+                summary: "Caller asked to speak to a person. | Caller said: question about my bill",
+                unfinished_request: { intent: "booking", department: "Cardiology" },
+                status: "PENDING",
+                requested_at: "2026-12-09T10:00:00Z",
+                waiting_s: 95,
+              },
+            ]
+          : [];
+        return new Response(JSON.stringify({ items }), { status: 200 });
+      }
+      if (url.endsWith("/tasks/task-1") && init?.method === "PATCH") {
+        open = false;
+        return new Response(JSON.stringify({ task_id: "task-1", status: "DONE" }), { status: 200 });
+      }
+      return base(input, init);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<HospitalStaffDashboardPage />);
+
+    expect(await screen.findByText("Kabir Mehta")).toBeInTheDocument();
+    expect(screen.getByText("Asked for a person")).toBeInTheDocument();
+    expect(screen.getByText(/question about my bill/)).toBeInTheDocument();
+    expect(screen.getByText(/booking · Cardiology/)).toBeInTheDocument();
+
+    const done = screen.getByRole("button", { name: /Spoke to caller/ });
+    expect(done).toBeDisabled(); // a note is required
+    fireEvent.change(screen.getByLabelText(/Note for Kabir Mehta/), { target: { value: "Explained the bill" } });
+    fireEvent.click(done);
+
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([u, req]) =>
+            String(u).endsWith("/tasks/task-1") &&
+            req?.method === "PATCH" &&
+            String(req.body).includes('"action":"RESOLVE"')
+        )
+      ).toBe(true)
+    );
+    expect(await screen.findByText(/No one is waiting/)).toBeInTheDocument();
+  });
+
   it("FE-02: Overview, Recovery Logs, Staff Dashboard, and Simulation Lab pass WCAG axe-core audit", async () => {
     vi.stubGlobal("fetch", installDefaultFetchMock());
 

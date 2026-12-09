@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, ChevronRight, PhoneCall, ShieldAlert, ShieldCheck } from "lucide-react";
+import { ChevronDown, ChevronRight, ClipboardList, History, PhoneCall, ShieldAlert, ShieldCheck, UserRound } from "lucide-react";
 import type { LiveCall } from "../../lib/types";
 
 interface LiveCallsPanelProps {
@@ -15,6 +15,19 @@ const OUTCOME_STYLE: Record<string, string> = {
   REGISTERED: "bg-[#ECFDF3] text-[#1B7F4B]",
   VERIFIED: "bg-[#ECFDF3] text-[#1B7F4B]",
   PENDING: "bg-[#FFFAEB] text-[#B54708]",
+  SAVED: "bg-[#ECFDF3] text-[#1B7F4B]",
+  QUEUED: "bg-[#EEF4FF] text-[#3538CD]",
+  READY: "bg-[#ECFDF3] text-[#1B7F4B]",
+  OFFER_ISSUED: "bg-[#ECFDF3] text-[#1B7F4B]",
+};
+
+export const INTAKE_LABELS: Record<string, string> = {
+  visit_reason: "Reason",
+  existing_conditions: "Conditions",
+  allergies: "Allergies",
+  current_medications: "Medicines",
+  insurance: "Insurance",
+  assistance_needs: "Assistance",
 };
 
 const LANGUAGE_LABEL: Record<string, string> = { en: "English", hi: "Hindi", hinglish: "Hinglish" };
@@ -31,7 +44,8 @@ function timeAgo(iso: string): string {
 }
 
 function CallRow({ call, onOpenJourney }: { call: LiveCall; onOpenJourney?: (id: string) => void }) {
-  const [open, setOpen] = useState(Boolean(call.escalation));
+  const [open, setOpen] = useState(Boolean(call.escalation || call.handoff));
+  const intake = Object.entries(call.extracted.intake ?? {});
   const last = call.turns[call.turns.length - 1];
   const details = [
     call.extracted.department && `Dept: ${call.extracted.department}`,
@@ -89,10 +103,33 @@ function CallRow({ call, onOpenJourney }: { call: LiveCall; onOpenJourney?: (id:
               </span>
             </p>
           )}
+          {call.handoff && (
+            <p className="flex items-center gap-1.5 text-sm font-semibold text-[#3538CD]">
+              <UserRound className="h-4 w-4" aria-hidden />
+              Handed to front desk: {call.handoff.reason}
+            </p>
+          )}
+          {call.extracted.recalled && (
+            <p className="flex items-center gap-1.5 text-xs text-[#475467]">
+              <History className="h-3.5 w-3.5" aria-hidden />
+              Remembered from last call: {call.extracted.recalled}
+            </p>
+          )}
           {call.extracted.appointment && (
             <p className="text-sm font-semibold text-[#1B7F4B]">Booked: {call.extracted.appointment}</p>
           )}
           {details.length > 0 && <p className="text-xs text-[#475467]">{details.join(" · ")}</p>}
+          {intake.length > 0 && (
+            <p className="flex flex-wrap items-center gap-1.5 text-xs text-[#344054]">
+              <ClipboardList className="h-3.5 w-3.5 text-[#475467]" aria-hidden />
+              <span className="font-semibold">Intake:</span>
+              {intake.map(([k, v]) => (
+                <span key={k}>
+                  {INTAKE_LABELS[k] || k}: {v}
+                </span>
+              ))}
+            </p>
+          )}
           {!open && last && (
             <p className="truncate text-xs text-[#475467]">
               <span className="font-semibold">Caller:</span> {last.caller}
@@ -136,6 +173,11 @@ function CallRow({ call, onOpenJourney }: { call: LiveCall; onOpenJourney?: (id:
               </li>
             ))}
           </ol>
+          {call.handoff?.summary && (
+            <p className="rounded-lg border border-[#C7D7FE] bg-[#EEF4FF] p-3 text-xs text-[#344054]">
+              <span className="font-semibold">Handoff summary for staff:</span> {call.handoff.summary}
+            </p>
+          )}
           {(call.notifications ?? []).length > 0 && (
             <div className="rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] p-3">
               <p className="mb-1 text-xs font-bold uppercase tracking-wide text-[#475467]">Notifications (mock outbox)</p>

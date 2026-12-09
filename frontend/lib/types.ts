@@ -357,6 +357,7 @@ export interface PatientDbRecord {
     data: Record<string, unknown>;
     created_at: string;
   }>;
+  intake?: PatientIntake | null;
   lab_reports: Array<{
     report_id?: string;
     link_id?: string;
@@ -404,9 +405,31 @@ export interface LiveCall {
     doctor?: string;
     preferred_time?: string;
     appointment?: string;
+    recalled?: string;
+    intake?: Record<string, string>;
   };
   escalation: { reason: string; at: string; source: "safety_rule" | "agent" } | null;
+  handoff?: { reason: string; summary: string; at: string; handoff_id: string } | null;
   turn_count: number;
   turns: LiveCallTurn[];
   notifications: Array<{ channel: string; to: string; text: string; at: string; status: string }>;
+}
+
+export interface StaffHandoff {
+  handoff_id: string;
+  journey_id: string;
+  journey_code: string;
+  caller_name: string | null;
+  reason: "CALLER_REQUEST" | "CALLER_UPSET" | "CALLER_CONFUSED" | "AGENT_CANNOT_HELP" | "VERIFICATION_FAILED";
+  summary: string | null;
+  unfinished_request: Record<string, string> | null;
+  status: string;
+  requested_at: string;
+  waiting_s: number;
+}
+
+export interface PatientIntake {
+  fields: Partial<Record<"visit_reason" | "existing_conditions" | "allergies" | "current_medications" | "insurance" | "assistance_needs", string>>;
+  source: string | null;
+  updated_at: string;
 }
