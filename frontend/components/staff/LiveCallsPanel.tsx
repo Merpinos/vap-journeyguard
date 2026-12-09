@@ -2,10 +2,13 @@
 
 import { useState } from "react";
 import { ChevronDown, ChevronRight, ClipboardList, History, PhoneCall, ShieldAlert, ShieldCheck, UserRound } from "lucide-react";
-import type { LiveCall } from "../../lib/types";
+import type { LiveCall, StaffHandoff } from "../../lib/types";
+import { CallBackLink, waited } from "./HandoffsPanel";
 
 interface LiveCallsPanelProps {
   calls: LiveCall[];
+  /** Callers waiting for a person: a call handed to the front desk shows its call-back action on its card. */
+  handoffs?: StaffHandoff[];
   onOpenJourney?: (journeyId: string) => void;
 }
 
@@ -50,7 +53,15 @@ function timeAgo(iso: string): string {
   return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
-function CallRow({ call, onOpenJourney }: { call: LiveCall; onOpenJourney?: (id: string) => void }) {
+function CallRow({
+  call,
+  waiting,
+  onOpenJourney,
+}: {
+  call: LiveCall;
+  waiting?: StaffHandoff;
+  onOpenJourney?: (id: string) => void;
+}) {
   const [open, setOpen] = useState(Boolean(call.escalation || call.handoff));
   const intake = Object.entries(call.extracted.intake ?? {});
   const last = call.turns[call.turns.length - 1];
@@ -150,6 +161,17 @@ function CallRow({ call, onOpenJourney }: { call: LiveCall; onOpenJourney?: (id:
         </div>
       </button>
 
+      {waiting && (
+        <div className="mt-2 flex flex-wrap items-center gap-3 pl-7">
+          {waiting.callback_phone ? (
+            <CallBackLink phone={waiting.callback_phone} />
+          ) : (
+            <span className="text-sm font-semibold text-ink-2">No call-back number given</span>
+          )}
+          <span className="text-xs text-muted">Waiting {waited(waiting.waiting_s)} for the front desk</span>
+        </div>
+      )}
+
       {open && (
         <div className="mt-3 space-y-3 pl-7">
           <ol className="space-y-3">
@@ -220,7 +242,7 @@ function CallRow({ call, onOpenJourney }: { call: LiveCall; onOpenJourney?: (id:
   );
 }
 
-export function LiveCallsPanel({ calls, onOpenJourney }: LiveCallsPanelProps) {
+export function LiveCallsPanel({ calls, handoffs = [], onOpenJourney }: LiveCallsPanelProps) {
   const active = calls.filter((c) => c.status === "ACTIVE").length;
   return (
     <section className="overflow-hidden rounded-xl border border-line bg-card shadow-sm">
@@ -240,7 +262,12 @@ export function LiveCallsPanel({ calls, onOpenJourney }: LiveCallsPanelProps) {
       ) : (
         <div className="max-h-[560px] divide-y divide-line-soft overflow-y-auto">
           {calls.map((c) => (
-            <CallRow key={c.session_id} call={c} onOpenJourney={onOpenJourney} />
+            <CallRow
+              key={c.session_id}
+              call={c}
+              waiting={c.handoff ? handoffs.find((h) => h.handoff_id === c.handoff?.handoff_id) : undefined}
+              onOpenJourney={onOpenJourney}
+            />
           ))}
         </div>
       )}

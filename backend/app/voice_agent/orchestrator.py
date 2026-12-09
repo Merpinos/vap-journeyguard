@@ -648,6 +648,71 @@ def extract_spoken_phone(text: str) -> str | None:
     return digits if len(digits) == 10 else None
 
 
+def take_typed_number(st: "ConversationState", phone: str) -> None:
+    """A number the caller typed on the web call page: where the front desk calls them back and, for an Indian
+    mobile, the number they identify themselves with (like caller ID on a phone call), so Vaani asks only for their
+    name. A number the caller has already said on this call stays the one used to identify them."""
+    st.callback_phone = phone
+    digits = phone[3:] if phone.startswith("+91") else ""
+    if not st.spoken_phone and is_valid_mobile(digits):
+        st.spoken_phone = digits
+
+
+def known_number_source(st: "ConversationState") -> str | None:
+    """Where the number we identify the caller with came from: "typed" on the web call page, "caller_id" on the
+    phone line, "spoken" on this call, or None when we do not have one yet."""
+    if not st.spoken_phone:
+        return None
+    if st.callback_phone == "+91" + st.spoken_phone:
+        return {"web": "typed", "phone": "caller_id"}.get(st.channel, "spoken")
+    return "spoken"
+
+
+# The caller says who they are: "my name is Ujjwal", "this is Ujjwal speaking", "mera naam Ujjwal hai".
+_NAME_INTRO_RE = re.compile(
+    r"\bmy name('?s| is)\b|\bthis is [a-z]+ (here|speaking|calling)\b|\b(mera|mere) naam\b|मेरा नाम",
+    re.IGNORECASE,
+)
+# Vaani's last reply asked for the caller's name.
+_ASKED_NAME_RE = re.compile(
+    r"\byour (full |first )?name\b|\bname,? please\b|\baapka (poora |pura )?naam\b|आपका (पूरा )?नाम", re.IGNORECASE
+)
+# Short replies that are not a name.
+_NOT_A_NAME_RE = re.compile(
+    r"^\s*(yes|yeah|yep|yup|no|nope|ok(ay)?|sure|hello|hi|hey|haan|han|ha|ji|nahi|nahin|na|wait|sorry|what|why|"
+    r"hmm+|thanks?|thank you|bye|please)\b|^\s*(हाँ|हां|नहीं|जी)",
+    re.IGNORECASE,
+)
+
+
+def identify_on_this_turn(st: "ConversationState", transcript: str, last_reply: str) -> str | None:
+    """The caller's number is already known (typed on the call page, or caller ID) and they have just said their name:
+    the tool that identifies them on this turn (registration if they said they are new), so Vaani never asks for
+    the number. None when that does not apply."""
+    if st.identity_verified or known_number_source(st) not in ("typed", "caller_id"):
+        return None
+    if not gives_name(transcript, last_reply):
+        return None
+    if any(_NEW_CALLER_RE.search(str(m.get("content") or "")) for m in st.messages if m.get("role") == "user"):
+        return "register_new_patient"
+    return "verify_caller" if st.verify_attempts < MAX_VERIFY_ATTEMPTS else None
+
+
+def gives_name(transcript: str, last_reply: str) -> bool:
+    """The caller tells us their name: an introduction, or a short answer right after Vaani asked for it."""
+    text = (transcript or "").strip()
+    if not text or extract_spoken_phone(text):
+        return False
+    if _NAME_INTRO_RE.search(text):
+        return True
+    return (
+        bool(_ASKED_NAME_RE.search(last_reply or ""))
+        and 1 <= len(text.split()) <= 4
+        and not _NOT_A_NAME_RE.search(text)
+        and not _QUESTION_START_RE.search(text)
+    )
+
+
 # The caller explicitly wants a person. Forces the non-urgent handoff tool on that turn.
 _HUMAN_REQUEST_RE = re.compile(
     r"\b(speak|talk|connect|transfer|put me through|pass me)\b[^.?!]{0,30}\b(human|person|real person|someone|somebody|"
@@ -714,8 +779,9 @@ class ConversationState:
     patient_id: str | None = None
     identity_verified: bool = False
     verify_attempts: int = 0
-    # Last phone number heard on this call. Held in memory only: transcripts sent to the model,
-    # stored, or logged keep it redacted, so tools read it from here.
+    # The number the caller identifies themselves with: the last one heard on this call, else the one typed on the
+    # web call page or the phone line's caller ID. Held in memory only: transcripts sent to the model, stored, or
+    # logged keep it redacted, so tools read it from here.
     spoken_phone: str | None = None
     # Where the front desk can call this caller back (typed on the web call page, or the phone line's caller ID).
     # Never shown to the model; it only travels with a handoff or emergency to the desk phone alert.
@@ -882,13 +948,26 @@ class VoiceReceptionistOrchestrator:
                     "finish. If they have not said what they want today, offer to finish it; if they say yes with a day/time, book it.\n"
                 )
         else:
+            source = known_number_source(st)
+            if source in ("typed", "caller_id"):
+                where = "they typed it on the call page" if source == "typed" else "it is the number they are calling from"
+                how = (
+                    f"This caller's mobile number is already known ({where}): never ask for their phone number. "
+                    "To identify a returning caller, ask only for their full name, then call `verify_caller` with that name "
+                    "and phone=\"[REDACTED_PHONE]\". A new caller is registered with `register_new_patient` "
+                    "(their full name and phone=\"[REDACTED_PHONE]\"). "
+                )
+            else:
+                how = (
+                    "A returning caller must first give their registered phone number and full name for `verify_caller`; "
+                    "a new caller can be registered with `register_new_patient` (full name + phone). "
+                    "For privacy, phone numbers appear to you as [REDACTED_PHONE]; the system captured the spoken number "
+                    "securely, so pass phone=\"[REDACTED_PHONE]\" to the tool rather than asking the caller to repeat it. "
+                )
             identity_line = (
                 "Caller identity: NOT VERIFIED. Do not reveal, look up, or change any patient's records. "
-                "A returning caller must first give their registered phone number and full name for `verify_caller`; "
-                "a new caller can be registered with `register_new_patient` (full name + phone). "
-                "For privacy, phone numbers appear to you as [REDACTED_PHONE]; the system captured the spoken number securely, "
-                "so pass phone=\"[REDACTED_PHONE]\" to the tool rather than asking the caller to repeat it. "
-                "General hospital questions can be answered without verification.\n"
+                + how
+                + "General hospital questions can be answered without verification.\n"
             )
         sources_block = ""
         if kb_hits:
@@ -1935,6 +2014,9 @@ class VoiceReceptionistOrchestrator:
             final_reply = ""
 
             oa_client = self._get_openai_client()
+            last_reply = next(
+                (str(m.get("content") or "") for m in reversed(st.messages[:-1]) if m.get("role") == "assistant"), ""
+            )
             # An unverified caller who just said a phone number is identifying themselves: make the
             # first round verify them instead of letting the model reply "one moment" and do nothing.
             says_new = bool(_NEW_CALLER_RE.search(transcript))
@@ -1953,13 +2035,14 @@ class VoiceReceptionistOrchestrator:
                 )
             )
             force_register = says_new and bool(st.spoken_phone) and not st.identity_verified
+            if not (force_verify or force_register):
+                identify = identify_on_this_turn(st, transcript, last_reply)
+                force_verify = identify == "verify_caller"
+                force_register = identify == "register_new_patient"
             # Finishing a request remembered from earlier ("yes, tomorrow morning please").
             remembered = st.pending_request or st.recalled_request or {}
             # Accepting a slot the receptionist just offered ("Shall I book this?" -> "Okay, book it"):
             # the booking tool runs, so the reply can never claim a booking that did not happen.
-            last_reply = next(
-                (str(m.get("content") or "") for m in reversed(st.messages[:-1]) if m.get("role") == "assistant"), ""
-            )
             if (
                 not wants_move
                 and not wants_book
@@ -2317,7 +2400,7 @@ class VoiceReceptionistOrchestrator:
         st = self._sessions.get(session_id)
         if st is None:
             return {"saved": True, "handoff_updated": False}  # no turn yet: the socket passes it with the first one
-        st.callback_phone = phone
+        take_typed_number(st, phone)
         if not st.handoff_id:
             return {"saved": True, "handoff_updated": False}
         r = await api_client.post(
@@ -2326,6 +2409,33 @@ class VoiceReceptionistOrchestrator:
             headers={"Authorization": f"Bearer {token}"},
         )
         return {"saved": True, "handoff_updated": r.status_code < 400}
+
+    async def end_call(self, *, api_client: httpx.AsyncClient, token: str, session_id: str) -> None:
+        """The caller hung up or the line dropped: the staff dashboard shows the call Ended at once, and the saved
+        call says so too, so a reload or an API restart does not bring it back as Live. Never raises."""
+        try:
+            call = live_calls.line_closed(session_id)
+        except Exception:
+            logger.debug("live call board update failed", exc_info=True)
+            return
+        if call is None:
+            return  # the caller hung up before saying anything: there is no call to show
+        st = self._sessions.get(session_id)
+        if st is not None:
+            try:
+                r = await api_client.put(
+                    f"/api/jg/v1/voice/calls/{session_id}",
+                    json={"call": call, "state": state_snapshot(st)},
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+                if r.status_code >= 400:
+                    logger.warning("call end not saved (%s): %s", r.status_code, r.text[:200])
+            except Exception:
+                logger.warning("call end not saved", exc_info=True)
+        try:
+            await get_queue().publish_staff(LiveCallBoard.event(call))
+        except Exception:
+            logger.debug("live call publish failed", exc_info=True)
 
     async def _restore_session(self, api_client: httpx.AsyncClient, token: str, session_id: str | None) -> None:
         """A call this process does not know (the API restarted mid-call) continues from its saved state."""
@@ -2373,8 +2483,8 @@ class VoiceReceptionistOrchestrator:
             journey_id=journey_id,
             language=language_hint or "en",
         )
-        if callback_phone:
-            st.callback_phone = callback_phone
+        if callback_phone and callback_phone != st.callback_phone:
+            take_typed_number(st, callback_phone)
         if channel:
             st.channel = channel
 

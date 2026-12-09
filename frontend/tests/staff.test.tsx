@@ -374,6 +374,80 @@ describe("FE-03 Staff Dashboard Escalations & FE-02 Multi-Screen Accessibility",
     expect(await screen.findByText(/No one is waiting/)).toBeInTheDocument();
   });
 
+  it("Call back: a caller handed to the front desk can be called back from their call card and the waiting list", async () => {
+    const base = installDefaultFetchMock();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).endsWith("/handoffs")) {
+          return new Response(
+            JSON.stringify({
+              items: [
+                {
+                  handoff_id: "task-7",
+                  journey_id: "11111111-1111-1111-1111-111111111111",
+                  journey_code: "JRN-2002",
+                  caller_name: "Asha Rao",
+                  reason: "CALLER_REQUEST",
+                  summary: "Caller asked to speak to a person.",
+                  unfinished_request: null,
+                  callback_phone: "+919812345678",
+                  desk_alert: { status: "SENT", at: "2026-12-09T10:00:02Z" },
+                  status: "PENDING",
+                  requested_at: "2026-12-09T10:00:00Z",
+                  waiting_s: 30,
+                },
+              ],
+            }),
+            { status: 200 }
+          );
+        }
+        return base(input, init);
+      })
+    );
+    render(<HospitalStaffDashboardPage />);
+    await screen.findByText("Asha Rao");
+
+    const staffWs = MockWebSocket.instances.find((w) => w.url.endsWith("/ws/staff"));
+    await act(async () => {
+      staffWs?.onopen?.();
+      staffWs?.emitMessage({
+        v: 1,
+        type: "voice.call",
+        call: {
+          session_id: "web-7",
+          status: "ENDED",
+          started_at: "2026-12-09T09:59:00Z",
+          last_activity_at: "2026-12-09T10:00:00Z",
+          ended_at: "2026-12-09T10:00:10Z",
+          caller_name: "Asha Rao",
+          identity_verified: true,
+          language: "en",
+          intent: "Staff handoff",
+          journey_id: "11111111-1111-1111-1111-111111111111",
+          journey_code: "JRN-2002",
+          journey_state: "REGISTERED",
+          extracted: {},
+          escalation: null,
+          handoff: { reason: "Caller asked for a person", summary: "", at: "2026-12-09T10:00:00Z", handoff_id: "task-7" },
+          turn_count: 1,
+          turns: [],
+          notifications: [],
+        },
+      });
+    });
+
+    const links = await screen.findAllByRole("link", { name: "Call back +91 98123 45678" });
+    expect(links).toHaveLength(2); // the waiting list and the call's own card
+    links.forEach((link) => expect(link).toHaveAttribute("href", "tel:+919812345678"));
+    expect(screen.getByText("Ended")).toBeInTheDocument();
+    expect(screen.getByText(/Waiting 30s for the front desk/)).toBeInTheDocument();
+
+    const waitingList = screen.getByRole("heading", { name: /Callers waiting for a person/ });
+    const liveCalls = screen.getByRole("heading", { name: /Live Calls/ });
+    expect(waitingList.compareDocumentPosition(liveCalls) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("FE-02: Overview, Recovery Logs, Staff Dashboard, and Simulation Lab pass WCAG axe-core audit", async () => {
     vi.stubGlobal("fetch", installDefaultFetchMock());
 

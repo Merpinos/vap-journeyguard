@@ -290,7 +290,6 @@ export default function HospitalStaffDashboardPage() {
 
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-12">
         <div className="space-y-6 xl:col-span-8">
-          <LiveCallsPanel calls={calls} onOpenJourney={(id) => setSelectedJourneyId(id)} />
           <HandoffsPanel
             handoffs={handoffs}
             busyId={busyHandoffId}
@@ -298,6 +297,7 @@ export default function HospitalStaffDashboardPage() {
             onOpenJourney={(id) => setSelectedJourneyId(id)}
             onTestDeskPhone={async () => (await jgApi.testDeskPhone()).message}
           />
+          <LiveCallsPanel calls={calls} handoffs={handoffs} onOpenJourney={(id) => setSelectedJourneyId(id)} />
           <ActiveJourneysTable
             journeys={journeys}
             selectedJourneyId={selectedJourneyId}
