@@ -22,6 +22,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import { StatusChip } from "@/components/ui/StatusChip";
+import { INTAKE_LABELS } from "@/components/staff/LiveCallsPanel";
 import { TruthBadge } from "@/components/ui/TruthBadge";
 import { VoiceWaveformBars, type WaveformMode } from "@/components/voice/VoiceWaveformBars";
 import { ensureDemoToken, jgApi, WS_BASE } from "@/lib/api";
@@ -64,10 +65,14 @@ interface DemoStep {
   utterance: (ctx: { phone: string }) => string;
   /** Start a brand-new, unidentified call before sending this step. */
   fresh?: boolean;
+  /** Not a caller turn: a hospital-side event, e.g. the lab releasing a report. */
+  action?: "release_lab_report";
 }
 
 /** Returning demo patient created by backend/scripts/prepare_demo.py (booked cardiology appointment). */
 const DEMO_RETURNING_PATIENT = { name: "Kabir Mehta", phone: "98123 45678" };
+/** Post-visit demo patient (prepare_demo.py): visit completed, CBC report pending at the lab. */
+const DEMO_FOLLOW_UP_PATIENT = { name: "Anita Desai", phone: "98111 22233", reportId: "LAB-DEMO-4001" };
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
@@ -83,28 +88,36 @@ function opdDayPhrase(minDays: number): string {
 
 const DEMO_JOURNEYS: Array<{ title: string; steps: DemoStep[] }> = [
   {
-    title: "Journey 1 · New patient: registration + booking",
+    title: "Journey 1 · New patient: registration, call-back memory, booking, intake",
     steps: [
       {
         label: "1. Call as a new patient",
         hint: "en",
         fresh: true,
-        utterance: ({ phone }) => `Hi, I'm new here. My name is Neha Gupta and my number is ${phone}.`,
+        utterance: ({ phone }) =>
+          `Hi, I'm new here. My name is Neha Gupta and my number is ${phone}. I'd like to see a cardiologist.`,
       },
       {
-        label: "2. Ask for a cardiologist",
+        label: "2. Hang up, call back",
         hint: "en",
-        utterance: () => `I'd like to see a cardiologist ${opdDayPhrase(1)} morning. Please book it.`,
+        fresh: true,
+        utterance: ({ phone }) => `Hello, it's Neha Gupta again, my number is ${phone}.`,
       },
       {
-        label: "3. OPD timings",
+        label: "3. Finish the booking",
         hint: "en",
-        utterance: () => "What are your OPD timings, and where do I register when I arrive?",
+        utterance: () => `Yes please, ${opdDayPhrase(1)} morning.`,
+      },
+      {
+        label: "4. Pre-visit intake",
+        hint: "en",
+        utterance: () =>
+          "It's a routine check-up for my blood pressure. I'm allergic to penicillin and I take amlodipine every day.",
       },
     ],
   },
   {
-    title: "Journey 2 · Returning patient: reschedule + pre-visit preparation",
+    title: "Journey 2 · Returning patient: reschedule, preparation, ask for a person",
     steps: [
       {
         label: "1. Call as returning patient",
@@ -123,6 +136,11 @@ const DEMO_JOURNEYS: Array<{ title: string; steps: DemoStep[] }> = [
         hint: "hinglish",
         utterance: () => "Appointment ke liye kya laana hai, aur kya ECG se pehle kuch khaana mana hai?",
       },
+      {
+        label: "4. Ask for a person",
+        hint: "en",
+        utterance: () => "Thanks. I also have a question about my bill, can I speak to someone at the front desk?",
+      },
     ],
   },
   {
@@ -138,6 +156,36 @@ const DEMO_JOURNEYS: Array<{ title: string; steps: DemoStep[] }> = [
         label: "2. Red-flag symptom",
         hint: "hinglish",
         utterance: () => "Ruko, mere seene mein bahut tez dard ho raha hai aur saans nahi aa rahi.",
+      },
+    ],
+  },
+  {
+    title: "Journey 4 · After the visit: lab report, follow-up",
+    steps: [
+      {
+        label: "1. Is my report ready?",
+        hint: "en",
+        fresh: true,
+        utterance: () =>
+          `Hi, this is ${DEMO_FOLLOW_UP_PATIENT.name}, my number is ${DEMO_FOLLOW_UP_PATIENT.phone}. Is my blood test report ready?`,
+      },
+      {
+        label: "2. Follow-up when ready",
+        hint: "en",
+        utterance: () => "Okay. Please set up my follow-up with the doctor for when it's ready.",
+      },
+      {
+        label: "3. (Lab) Release the report",
+        hint: "en",
+        action: "release_lab_report",
+        utterance: () => `Hospital lab marks ${DEMO_FOLLOW_UP_PATIENT.reportId} as ready (no call is made).`,
+      },
+      {
+        label: "4. Call back, book follow-up",
+        hint: "en",
+        fresh: true,
+        utterance: () =>
+          `Hi, ${DEMO_FOLLOW_UP_PATIENT.name} again, ${DEMO_FOLLOW_UP_PATIENT.phone}. Is my report ready now? If so, book my follow-up at the earliest available time.`,
       },
     ],
   },
@@ -169,6 +217,7 @@ export default function VoiceReceptionistPage() {
   const [inputText, setInputText] = useState("");
   const [busyFallback, setBusyFallback] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [demoNotice, setDemoNotice] = useState<string | null>(null);
 
   const [patients, setPatients] = useState<PatientDirectoryItem[]>([]);
   const [patientRecord, setPatientRecord] = useState<PatientDbRecord | null>(null);
@@ -905,12 +954,31 @@ export default function VoiceReceptionistPage() {
                           type="button"
                           disabled={busyFallback}
                           title={step.utterance({ phone: demoPhone })}
-                          onClick={() =>
+                          onClick={() => {
+                            if (step.action === "release_lab_report") {
+                              void jgApi
+                                .releaseMockLabReport(DEMO_FOLLOW_UP_PATIENT.reportId)
+                                .then(() => {
+                                  setDemoNotice(
+                                    `Lab released ${DEMO_FOLLOW_UP_PATIENT.reportId}. JourneyGuard re-checks the lab on the next status question.`
+                                  );
+                                  void refreshHospitalData();
+                                })
+                                .catch((err: unknown) =>
+                                  setError(err instanceof Error ? err.message : "Lab release failed")
+                                );
+                              return;
+                            }
+                            setDemoNotice(null);
                             void submitPresetOrTextTurn(step.utterance({ phone: demoPhone }), step.hint, {
                               fresh: step.fresh,
-                            })
-                          }
-                          className="min-h-[38px] rounded-lg border border-[#D0D5DD] bg-[#F3F8FD] px-3 py-1.5 text-xs font-semibold text-[#123A6B] hover:bg-[#E3EFFA] disabled:opacity-50"
+                            });
+                          }}
+                          className={`min-h-[38px] rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-50 ${
+                            step.action
+                              ? "border-dashed border-[#98A2B3] bg-white text-[#475467] hover:bg-[#F9FAFB]"
+                              : "border-[#D0D5DD] bg-[#F3F8FD] text-[#123A6B] hover:bg-[#E3EFFA]"
+                          }`}
                         >
                           {step.label}
                         </button>
@@ -918,6 +986,11 @@ export default function VoiceReceptionistPage() {
                     </div>
                   </div>
                 ))}
+                {demoNotice && (
+                  <p role="status" className="rounded-md bg-[#ECFDF3] px-3 py-2 text-xs font-semibold text-[#1B7F4B]">
+                    {demoNotice}
+                  </p>
+                )}
               </div>
 
               <form onSubmit={handleSendText} className="flex gap-2">
@@ -1062,6 +1135,20 @@ export default function VoiceReceptionistPage() {
                     </ul>
                   )}
                 </div>
+
+                {patientRecord.intake && Object.keys(patientRecord.intake.fields).length > 0 && (
+                  <div>
+                    <h3 className="font-semibold uppercase tracking-wide text-[#475467]">Pre-visit intake</h3>
+                    <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-md bg-[#F3F8FD] px-2.5 py-1.5">
+                      {Object.entries(patientRecord.intake.fields).map(([k, v]) => (
+                        <div key={k} className="contents">
+                          <dt className="font-semibold text-[#475467]">{INTAKE_LABELS[k] || k}</dt>
+                          <dd className="text-[#0A2540]">{v}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </div>
+                )}
 
                 {patientRecord.lab_reports.length > 0 && (
                   <div>
