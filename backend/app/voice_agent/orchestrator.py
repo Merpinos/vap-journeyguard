@@ -349,6 +349,17 @@ _REPORT_QUESTION_RE = re.compile(
     r"\b(ready|status)\b.*\b(reports?|results?)\b|\breport (aayi|aa gayi|ready hai)\b",
     re.IGNORECASE,
 )
+# "Okay, book it" / "yes please" right after the receptionist offered a specific slot.
+_ACCEPT_RE = re.compile(
+    r"\b(book it|book that|book this|book (that|this|the) (one|slot)|yes|yeah|yep|okay|ok|sure|go ahead|please do|"
+    r"confirm( it)?|that works|haan|ji haan|theek hai|kar do)\b",
+    re.IGNORECASE,
+)
+_OFFERED_BOOKING_RE = re.compile(
+    r"\b(shall|should|can|may) i book\b|\bwould you like (me )?to book\b|\bdo you want (me )?to book\b|"
+    r"\bbook (this|that|it) for you\b|\bwant me to book\b",
+    re.IGNORECASE,
+)
 _FOLLOW_UP_RE = re.compile(r"\bfollow[- ]?up\b|\breview (visit|consultation|appointment)\b", re.IGNORECASE)
 _REPORT_STATES = ("VISIT_COMPLETED", "REPORT_PENDING", "REPORT_READY")
 _TIME_PREF_RE = re.compile(r"\b(morning|afternoon|evening|subah|dopahar|shaam)\b", re.IGNORECASE)
@@ -540,6 +551,7 @@ _ACTION_CLAIM_RE = re.compile(
     r"\b(i('|’)ve|i have|we('|’)ve|we have)\s+(now\s+)?(also\s+)?(registered|booked|moved|rescheduled|cancelled|canceled|created|"
     r"recorded|noted|logged|saved|added|set up|requested|transferred|connected)\b|"
     r"\bi('|’)ll (monitor|book (it|the follow-?up) automatically|note (that|this|your))\b|"
+    r"(^|[.!]\s+)booked[.!,]|\byou('|’)re (now |all )?booked\b|\bbooking (is )?(done|complete)\b|"
     r"\byou('|’)re (now )?registered\b|\byou are (now )?registered\b",
     re.IGNORECASE,
 )
@@ -1014,7 +1026,9 @@ class VoiceReceptionistOrchestrator:
                 json={
                     "full_name": full_name,
                     "phone": phone,
-                    "language": args.get("language", st.language if st.language in ("en", "hi", "hinglish") else "en"),
+                    # The detected language, not the model's guess: values like "hi-IN" were rejected by the
+                    # API, and the caller was then asked to choose a language code.
+                    "language": st.language if st.language in ("en", "hi", "hinglish") else "en",
                     "is_synthetic": True,
                 },
                 headers=headers,
@@ -1808,6 +1822,22 @@ class VoiceReceptionistOrchestrator:
             force_register = says_new and bool(st.spoken_phone) and not st.identity_verified
             # Finishing a request remembered from earlier ("yes, tomorrow morning please").
             remembered = st.pending_request or st.recalled_request or {}
+            # Accepting a slot the receptionist just offered ("Shall I book this?" -> "Okay, book it"):
+            # the booking tool runs, so the reply can never claim a booking that did not happen.
+            last_reply = next(
+                (str(m.get("content") or "") for m in reversed(st.messages[:-1]) if m.get("role") == "assistant"), ""
+            )
+            if (
+                not wants_move
+                and not wants_book
+                and not st.booked_this_call
+                and remembered.get("intent") == "booking"
+                and remembered.get("department")
+                and _OFFERED_BOOKING_RE.search(last_reply)
+                and _ACCEPT_RE.search(transcript)
+                and not _QUESTION_START_RE.search(transcript)
+            ):
+                wants_book = True
             if (
                 not wants_move
                 and not wants_book
@@ -1857,8 +1887,9 @@ class VoiceReceptionistOrchestrator:
                 llm_messages.append({
                     "role": "system",
                     "content": (
-                        "The caller sounds frustrated or confused. Apologise briefly, keep it very simple, and offer to "
-                        "connect them to a front-desk staff member (transfer_to_staff) if they would prefer a person."
+                        "The caller sounds frustrated or confused. Apologise briefly, keep it very simple, and still do "
+                        "what they asked (call the tool it needs). Mention once that they can talk to a front-desk staff "
+                        "member if they prefer; use transfer_to_staff only if they say yes."
                     ),
                 })
             # Facts the caller volunteers for the doctor, and a follow-up request after a lab test, are
