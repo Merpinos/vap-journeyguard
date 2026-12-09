@@ -4,17 +4,25 @@ import json
 from typing import Any, Literal
 from uuid import uuid4
 
+import logging
+from datetime import datetime, timezone
+from uuid import UUID
+
 import httpx
 from fastapi import APIRouter, Depends, Request, WebSocket, WebSocketDisconnect
 from httpx import ASGITransport
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from sqlalchemy import text
 
 from app.journeyguard.config import settings
 from app.journeyguard.deps.auth import Actor, decode_token, issue_token, require_roles
-from app.journeyguard.schemas.errors import Unauthenticated
+from app.journeyguard.deps.services import get_uow_factory
+from app.journeyguard.schemas.errors import NotFound, Unauthenticated
+from app.journeyguard.uow import UnitOfWorkFactory
 from app.voice_agent.orchestrator import VoiceReceptionistOrchestrator
 
 router = APIRouter(prefix="/api/jg/v1/voice", tags=["voice"])
+logger = logging.getLogger(__name__)
 
 _ORCHESTRATOR = VoiceReceptionistOrchestrator()
 
@@ -63,14 +71,121 @@ async def voice_status(
     }
 
 
+class CallRecordIn(BaseModel):
+    call: dict[str, Any]
+    state: dict[str, Any] = Field(default_factory=dict)
+
+
+def _ts_or_none(value: Any) -> datetime | None:
+    try:
+        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00")) if value else None
+    except ValueError:
+        return None
+    return dt.replace(tzinfo=timezone.utc) if dt is not None and dt.tzinfo is None else dt
+
+
+def _uuid_or_none(value: Any) -> UUID | None:
+    try:
+        return UUID(str(value)) if value else None
+    except ValueError:
+        return None
+
+
 @router.get("/calls")
 async def list_live_calls(
     actor: Actor = Depends(require_roles("staff", "admin")),
+    uow_factory: UnitOfWorkFactory = Depends(get_uow_factory),
 ) -> dict[str, Any]:
-    """Recent AI receptionist calls for the staff Live Calls panel (newest first)."""
+    """Recent AI receptionist calls for the staff Live Calls panel (newest first), from Postgres, so the panel
+    survives an API restart. Falls back to this process's memory if the database cannot be read."""
+    from app.voice_agent.live_calls import MAX_CALLS, live_calls
+
+    try:
+        async with uow_factory() as uow:
+            rows = (
+                await uow.session.execute(
+                    text(
+                        "SELECT call FROM journeyguard.voice_calls "
+                        "WHERE last_activity_at > now() - interval '24 hours' "
+                        "ORDER BY last_activity_at DESC LIMIT :n"
+                    ),
+                    {"n": MAX_CALLS},
+                )
+            ).scalars().all()
+        return {"items": [live_calls.view(c) for c in rows if isinstance(c, dict) and c.get("last_activity_at")]}
+    except Exception:
+        logger.warning("voice_calls read failed; serving in-memory calls", exc_info=True)
+        return {"items": live_calls.list_calls()}
+
+
+@router.put("/calls/{session_key}")
+async def save_call_record(
+    session_key: str,
+    body: CallRecordIn,
+    actor: Actor = Depends(require_roles("voice_agent", "staff", "admin")),
+    uow_factory: UnitOfWorkFactory = Depends(get_uow_factory),
+) -> dict[str, Any]:
+    """Written by the receptionist after every turn: the call's transcript and board view, plus the conversation
+    state needed to carry on the call after a restart (the caller's spoken phone number is never included)."""
+    call = body.call
+    state = {k: v for k, v in body.state.items() if k != "spoken_phone"}
+    async with uow_factory() as uow:
+        await uow.session.execute(
+            text(
+                """
+                INSERT INTO journeyguard.voice_calls
+                    (session_key, journey_id, patient_id, started_at, last_activity_at, turn_count, escalated, handoff,
+                     call, state)
+                VALUES (:sk, :jid, :pid, COALESCE(:started, now()), COALESCE(:last, now()), :turns, :esc, :ho,
+                        CAST(:call AS jsonb), CAST(:state AS jsonb))
+                ON CONFLICT (session_key) DO UPDATE SET
+                    journey_id = COALESCE(EXCLUDED.journey_id, journeyguard.voice_calls.journey_id),
+                    patient_id = COALESCE(EXCLUDED.patient_id, journeyguard.voice_calls.patient_id),
+                    last_activity_at = EXCLUDED.last_activity_at,
+                    turn_count = EXCLUDED.turn_count,
+                    escalated = EXCLUDED.escalated,
+                    handoff = EXCLUDED.handoff,
+                    call = EXCLUDED.call,
+                    state = EXCLUDED.state
+                """
+            ),
+            {
+                "sk": session_key[:200],
+                "jid": _uuid_or_none(call.get("journey_id")),
+                "pid": (str(state.get("patient_id")) if state.get("patient_id") else None),
+                "started": _ts_or_none(call.get("started_at")),
+                "last": _ts_or_none(call.get("last_activity_at")),
+                "turns": len(call.get("turns") or []),
+                "esc": bool(call.get("escalation")),
+                "ho": bool(call.get("handoff")),
+                "call": json.dumps(call, default=str),
+                "state": json.dumps(state, default=str),
+            },
+        )
+    return {"saved": True}
+
+
+@router.get("/calls/{session_key}")
+async def get_call_record(
+    session_key: str,
+    actor: Actor = Depends(require_roles("voice_agent", "staff", "admin")),
+    uow_factory: UnitOfWorkFactory = Depends(get_uow_factory),
+) -> dict[str, Any]:
+    """One call: board view with the full transcript, and (for the receptionist) its saved conversation state."""
     from app.voice_agent.live_calls import live_calls
 
-    return {"items": live_calls.list_calls()}
+    async with uow_factory() as uow:
+        row = (
+            await uow.session.execute(
+                text("SELECT call, state FROM journeyguard.voice_calls WHERE session_key = :sk"), {"sk": session_key}
+            )
+        ).first()
+    if row is None:
+        raise NotFound("Call not found")
+    out: dict[str, Any] = {"call": live_calls.view(row.call)}
+    if actor.role == "voice_agent":
+        out["state"] = row.state
+    return out
 
 
 @router.post("/turn")

@@ -39,6 +39,12 @@ class JGSettings(BaseSettings):
     SMALLEST_VOICE_ID: str = "chinmayi"
     SMALLEST_STT_LANGUAGE: str = "hi"
 
+    # Phone line (Twilio Media Streams). Off unless both are set: TWILIO_AUTH_TOKEN checks Twilio's request
+    # signatures; TELEPHONY_PUBLIC_BASE_URL is the public https URL Twilio reaches this API on (e.g. an ngrok URL).
+    TWILIO_AUTH_TOKEN: str = ""
+    TELEPHONY_PUBLIC_BASE_URL: str = ""
+    TELEPHONY_LANGUAGE: str = "hinglish"
+
     OPENAI_API_KEY: str = ""
     OPENAI_BASE_URL: str = "https://api.openai.com/v1"
     OPENAI_CHAT_MODEL: str = "gpt-5-nano"

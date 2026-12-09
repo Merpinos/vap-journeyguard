@@ -219,6 +219,21 @@ class LiveCallBoard:
             return
         call["notifications"].append({"channel": channel, "to": to, "text": text, "at": now.isoformat(), "status": "QUEUED (mock)"})
 
+    def hydrate(self, call: dict[str, Any]) -> None:
+        """Put back a call saved in Postgres (after an API restart), so its next turn continues the same card."""
+        sid = str(call.get("session_id") or "")
+        if not sid or sid in self._calls:
+            return
+        restored = {k: v for k, v in call.items() if k not in ("status", "turn_count")}
+        for key, default in (("turns", []), ("extracted", {}), ("notifications", [])):
+            restored.setdefault(key, default)
+        self._calls[sid] = restored
+        while len(self._calls) > MAX_CALLS:
+            self._calls.popitem(last=False)
+
+    def view(self, call: dict[str, Any]) -> dict[str, Any]:
+        return self._view(call)
+
     def _view(self, call: dict[str, Any]) -> dict[str, Any]:
         last = datetime.fromisoformat(call["last_activity_at"])
         active = (_now() - last).total_seconds() <= ACTIVE_WINDOW_S
