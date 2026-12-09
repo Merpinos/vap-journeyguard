@@ -296,6 +296,7 @@ export default function HospitalStaffDashboardPage() {
             busyId={busyHandoffId}
             onResolve={handleResolveHandoff}
             onOpenJourney={(id) => setSelectedJourneyId(id)}
+            onTestDeskPhone={async () => (await jgApi.testDeskPhone()).message}
           />
           <ActiveJourneysTable
             journeys={journeys}

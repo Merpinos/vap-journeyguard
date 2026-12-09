@@ -32,6 +32,9 @@ from app.journeyguard.services.simulation_service import SimulationService
 from app.journeyguard.uow import UnitOfWorkFactory
 from app.main import create_app
 
+# Tests never alert a real desk phone, whatever backend/.env says.
+settings.DESK_ALERT_NTFY_TOPIC = ""
+
 
 def asyncpg_dsn(sqlalchemy_url: str) -> str:
     return sqlalchemy_url.replace("postgresql+asyncpg://", "postgresql://")

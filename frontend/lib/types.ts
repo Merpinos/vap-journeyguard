@@ -423,6 +423,10 @@ export interface StaffHandoff {
   reason: "CALLER_REQUEST" | "CALLER_UPSET" | "CALLER_CONFUSED" | "AGENT_CANNOT_HELP" | "VERIFICATION_FAILED";
   summary: string | null;
   unfinished_request: Record<string, string> | null;
+  /** Where the desk calls the caller back: typed on the web call page, the phone line's caller ID, or on file. */
+  callback_phone: string | null;
+  /** Whether the desk phone (ntfy push) was alerted about this caller. */
+  desk_alert: { status: "SENT" | "FAILED"; at: string } | null;
   status: string;
   requested_at: string;
   waiting_s: number;

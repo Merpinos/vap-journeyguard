@@ -41,6 +41,7 @@
    - Patient Journey Passport: `http://localhost:3000/journey/JRN-1001`
    - Recovery Logs: `http://localhost:3000/journeyguard/logs`
    - Staff Dashboard: `http://localhost:3000/journeyguard/staff`
+   - Web call page (patients call from a phone's browser, section 4): `http://localhost:8000/call`
 
 ---
 
@@ -130,9 +131,56 @@ Point out: the follow-up cannot be booked before the lab says the report is read
 
 ---
 
-## 4. Optional: a real phone number (Twilio)
+## 4. Calls from a real phone, free (web call page and desk phone alerts)
 
-The receptionist can answer a phone number as well as the browser console. Off unless configured.
+No phone number or paid service is needed. Patients call the receptionist from their phone's browser. When
+Vaani hands a caller to a person, or raises an emergency, the front-desk phone gets a push alert with a
+**Call back** button that dials the caller.
+
+**One-time setup**
+
+1. Expose the API: `ngrok http 8000` (or your static ngrok domain), and note the `https://…` address.
+2. In `backend/.env` (see `.env.example`), set these, then restart the API:
+   - `WEB_CALL_KEY`: a random string that goes in the call link,
+     e.g. `python -c "import secrets; print(secrets.token_urlsafe(9))"`.
+   - `DESK_ALERT_NTFY_TOPIC`: a long random name such as `vaani-desk-<random>`. Anyone who knows it can read
+     the alerts.
+   - `JG_JWT_SECRET` and `JG_WEBHOOK_HMAC_SECRET`: long random values, not the `dev-only-change-me` defaults.
+3. On the desk phone, install the free **ntfy** app (Play Store, F-Droid or App Store), tap **+** and subscribe
+   to the topic on `ntfy.sh`. On Android, tick **Instant delivery** if offered. Optionally, in the phone's
+   notification settings, give ntfy's high and max priority notifications a ringtone so an alert rings like
+   a call.
+4. On `/journeyguard/staff`, press **Test desk phone** in "Callers waiting for a person". The desk phone should
+   show "Desk phone connected".
+
+**Taking calls**
+
+- Call link: `https://<public-url>/call?k=<WEB_CALL_KEY>`. Send it to the patient's phone, or show it as a QR
+  code (in Chrome: right-click the page, **Create QR code**). ngrok's free plan shows a warning page on the
+  first visit: tap **Visit Site**. On this computer, `http://localhost:8000/call` works without the key.
+- Pick English, हिंदी or Hinglish, optionally enter a mobile number, press **Call the front desk** and allow the
+  microphone. Talk normally; you can interrupt Vaani. Without a microphone, type in the box.
+- "I want to talk to a person": Vaani passes on what was said, and the desk phone buzzes with the caller, the
+  reason and a summary; **Call back** dials the number. A caller who gave no number is asked to type it on
+  screen. The dashboard lists the caller under "Callers waiting for a person", with a **Call back** button and
+  whether the desk phone was alerted.
+- An urgent symptom ("severe chest pain"): the page shows a **Call 112** banner and the desk phone gets a
+  max-priority alert.
+- Live web calls carry a **Web call** badge on the staff dashboard.
+
+**Limits** (`backend/.env`):
+- `WEB_CALL_MAX_CONCURRENT`: 4 calls at once.
+- `WEB_CALL_SESSIONS_PER_HOUR`: 20 new calls per network per hour.
+- `WEB_CALL_MAX_MINUTES`: 15 minutes per call.
+- `WEB_CALL_IDLE_MINUTES`: the call hangs up after 3 quiet minutes.
+
+**What a web caller can reach:** its token opens only the voice connection for its own call. The caller never
+sees tool results, record ids or internal errors. Demo tokens (`/auth/dev-token`) are issued only on this
+machine, never through the tunnel.
+
+### Optional: a paid phone number (Twilio)
+
+The receptionist can also answer a real phone number. Off unless configured; needs a Twilio account.
 
 1. Expose the API publicly, e.g. `ngrok http 8000`, and note the `https://…` URL.
 2. In `backend/.env` set `TWILIO_AUTH_TOKEN` (Twilio console) and `TELEPHONY_PUBLIC_BASE_URL` (the ngrok URL),

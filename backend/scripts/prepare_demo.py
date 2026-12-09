@@ -92,6 +92,7 @@ async def main() -> None:
     staff = {"Authorization": f"Bearer {issue_token(sub='demo-prep', role='staff', identity_verified=True)}"}
     app = create_app()
     serve_hospital_in_process(app)  # no API server needed
+    settings.DESK_ALERT_NTFY_TOPIC = ""  # scripted calls never alert the real desk phone
     async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://demo", timeout=60) as c:
         await release_bookings(c, staff, demo_pids)
         print(f"Released bookings of {len(demo_pids)} earlier demo patient record(s)")

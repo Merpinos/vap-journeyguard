@@ -373,6 +373,7 @@ async def main() -> None:
     scenarios = [s for s in SCENARIOS if not prefixes or s["id"].startswith(prefixes)]
     app = create_app()
     serve_hospital_in_process(app)  # no API server needed
+    settings.DESK_ALERT_NTFY_TOPIC = ""  # scripted calls never alert the real desk phone
     sem = asyncio.Semaphore(args.concurrency)
     all_runs: list[list[dict[str, Any]]] = []
     for run in range(max(1, args.runs)):

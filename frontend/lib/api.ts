@@ -185,6 +185,9 @@ export const jgApi = {
   },
   listLiveCalls: () => apiFetch<{ items: LiveCall[] }>("/voice/calls", {}, "staff"),
   listHandoffs: () => apiFetch<{ items: StaffHandoff[] }>("/handoffs", {}, "staff"),
+  /** One test push to the desk phone (ntfy), to check the set-up. */
+  testDeskPhone: () =>
+    apiFetch<{ enabled: boolean; sent: boolean; message: string }>("/desk-alerts/test", { method: "POST" }, "staff"),
   resolveHandoff: (handoffId: string, note: string) =>
     apiFetch<{ task_id: string; status: string }>(
       `/tasks/${handoffId}`,

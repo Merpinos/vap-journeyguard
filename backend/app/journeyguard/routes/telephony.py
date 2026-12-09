@@ -131,6 +131,8 @@ class PhoneCall:
         caller = caller_digits(str(custom.get("caller") or ""))
         if caller:
             st.spoken_phone = caller  # caller-ID: the caller still gives their name to be verified
+            st.callback_phone = "+91" + caller  # where the desk calls back after a handoff
+        st.channel = "phone"
         greeting = await self.orch.get_greeting(language=self.language, synthesize_audio=True)
         if greeting.get("audio_wav_b64"):
             await self.play(greeting["audio_wav_b64"])
