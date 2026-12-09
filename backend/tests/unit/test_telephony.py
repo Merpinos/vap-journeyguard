@@ -120,6 +120,12 @@ def test_webhook_checks_the_signature_and_returns_a_stream(phone_app):
     )
     assert ok.status_code == 200 and 'url="wss://phone.test/api/jg/v1/telephony/twilio/stream"' in ok.text
     assert 'name="caller" value="9812345678"' in ok.text
+    out = {"CallSid": "CA78", "From": "+17372212163", "To": "+919812345678", "Direction": "outbound-api"}
+    ok2 = client.post(
+        "/api/jg/v1/telephony/twilio/voice", data=out,
+        headers={"X-Twilio-Signature": twilio_signature(url, out, "tw-secret")},
+    )
+    assert 'name="caller" value="9812345678"' in ok2.text
 
 
 def test_phone_line_is_off_without_twilio_settings(monkeypatch):

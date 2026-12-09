@@ -79,7 +79,9 @@ async def twilio_voice(request: Request) -> Response:
     if not call_sid:
         return Response(status_code=400)
     ws_url = re.sub(r"^http", "ws", settings.TELEPHONY_PUBLIC_BASE_URL.rstrip("/")) + STREAM_PATH
-    caller = caller_digits(params.get("From") or "") or ""
+    # Inbound: the patient is the caller (From). A call the hospital places (outbound) rings the patient (To).
+    outbound = (params.get("Direction") or "").startswith("outbound")
+    caller = caller_digits(params.get("To" if outbound else "From") or "") or ""
     twiml = (
         '<?xml version="1.0" encoding="UTF-8"?><Response><Connect>'
         f"<Stream url={quoteattr(ws_url)}>"
