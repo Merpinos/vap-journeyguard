@@ -160,13 +160,16 @@ Vaani hands a caller to a person, or raises an emergency, the front-desk phone g
   first visit: tap **Visit Site**. On this computer, `http://localhost:8000/call` works without the key.
 - Pick English, हिंदी or Hinglish, optionally enter a mobile number, press **Call the front desk** and allow the
   microphone. Talk normally; you can interrupt Vaani. Without a microphone, type in the box.
+- A number entered before calling works like caller ID: Vaani asks only for the caller's name to find their
+  record (or register them), never for the number again.
 - "I want to talk to a person": Vaani passes on what was said, and the desk phone buzzes with the caller, the
   reason and a summary; **Call back** dials the number. A caller who gave no number is asked to type it on
-  screen. The dashboard lists the caller under "Callers waiting for a person", with a **Call back** button and
-  whether the desk phone was alerted.
+  screen. The dashboard lists the caller under "Callers waiting for a person" (the first panel), with a
+  **Call back** button and whether the desk phone was alerted; the same button is on the caller's Live Calls card.
 - An urgent symptom ("severe chest pain"): the page shows a **Call 112** banner and the desk phone gets a
   max-priority alert.
-- Live web calls carry a **Web call** badge on the staff dashboard.
+- Live web calls carry a **Web call** badge on the staff dashboard, and show **Ended** as soon as the caller
+  hangs up or closes the page.
 
 **Limits** (`backend/.env`):
 - `WEB_CALL_MAX_CONCURRENT`: 4 calls at once.

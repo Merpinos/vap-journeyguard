@@ -1,6 +1,7 @@
 import json
+from datetime import datetime, timedelta, timezone
 
-from app.voice_agent.live_calls import MAX_CALLS, LiveCallBoard
+from app.voice_agent.live_calls import ACTIVE_WINDOW_S, MAX_CALLS, LiveCallBoard
 
 
 def _turn(sid: str, transcript: str, tools: list[dict] | None = None, safety: dict | None = None, **extra) -> dict:
@@ -99,3 +100,46 @@ def test_queue_status_counts_bookings_ahead_today() -> None:
     assert res["patients_ahead"] == 2 and res["is_today"] is True
     assert res["appointment"].startswith("today")
     assert queue_status(slots, "missing", now=now)["code"] == "APPOINTMENT_NOT_FOUND"
+
+
+def _ago(seconds: float) -> str:
+    return (datetime.now(timezone.utc) - timedelta(seconds=seconds)).isoformat()
+
+
+def test_a_call_is_live_while_its_line_is_open_and_ends_when_the_caller_hangs_up() -> None:
+    board = LiveCallBoard()
+    board.line_opened("w1")
+    board.record_turn(payload=_turn("w1", "hello"), latencies={})
+    board._calls["w1"]["last_activity_at"] = _ago(10 * 60)  # quiet, but still on the line
+    assert board.list_calls()[0]["status"] == "ACTIVE"
+
+    board._calls["w1"]["last_activity_at"] = _ago(1)
+    ended = board.line_closed("w1")
+    assert ended is not None and ended["status"] == "ENDED" and ended["ended_at"]
+    assert board.list_calls()[0]["status"] == "ENDED"  # at once, not two minutes later
+
+    board.line_opened("w1")  # the same session calls again (the staff console)
+    assert board.list_calls()[0]["status"] == "ACTIVE" and "ended_at" not in board._calls["w1"]
+
+    board.line_opened("w2")
+    assert board.line_closed("w2") is None  # hung up before saying anything: no call to show
+
+
+def test_a_call_whose_line_was_never_seen_falls_back_to_its_last_turn() -> None:
+    board = LiveCallBoard()
+    board.record_turn(payload=_turn("r1", "hello"), latencies={})  # e.g. carried over an API restart
+    assert board.list_calls()[0]["status"] == "ACTIVE"
+    board._calls["r1"]["last_activity_at"] = _ago(ACTIVE_WINDOW_S + 5)
+    assert board.list_calls()[0]["status"] == "ENDED"
+
+
+def test_a_handoff_points_staff_to_where_they_call_back() -> None:
+    board = LiveCallBoard()
+    call = board.record_turn(
+        payload=_turn("h1", "I want to talk to a person", [
+            {"name": "transfer_to_staff", "args": {"reason": "CALLER_REQUEST"}, "result": {"handoff_id": "ho-1"}},
+        ]),
+        latencies={},
+    )
+    queued = next(n for n in call["notifications"] if n["channel"] == "Queue")
+    assert "Callers waiting for a person" in queued["text"]

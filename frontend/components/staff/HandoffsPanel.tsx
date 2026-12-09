@@ -21,7 +21,7 @@ const REASON_LABEL: Record<StaffHandoff["reason"], string> = {
   VERIFICATION_FAILED: "Could not verify",
 };
 
-function waited(seconds: number): string {
+export function waited(seconds: number): string {
   if (seconds < 60) return `${seconds}s`;
   if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
   return `${Math.round(seconds / 3600)} h`;
@@ -29,6 +29,18 @@ function waited(seconds: number): string {
 
 function prettyPhone(e164: string): string {
   return /^\+91\d{10}$/.test(e164) ? `+91 ${e164.slice(3, 8)} ${e164.slice(8)}` : e164;
+}
+
+/** Rings the caller from this device: a desk phone, or a computer that hands tel: links to a phone. */
+export function CallBackLink({ phone }: { phone: string }) {
+  return (
+    <a
+      href={`tel:${phone}`}
+      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-cobalt px-3 text-sm font-semibold text-white hover:bg-cobalt-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+    >
+      <Phone className="h-4 w-4" aria-hidden /> Call back {prettyPhone(phone)}
+    </a>
+  );
 }
 
 function clock(iso: string): string {
@@ -108,14 +120,7 @@ export function HandoffsPanel({ handoffs, busyId, onResolve, onOpenJourney, onTe
                 {h.summary && <p className="text-sm text-ink-2">{h.summary}</p>}
                 {(h.callback_phone || h.desk_alert) && (
                   <div className="flex flex-wrap items-center gap-2 text-xs">
-                    {h.callback_phone && (
-                      <a
-                        href={`tel:${h.callback_phone}`}
-                        className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-care-border bg-care-surface px-2.5 font-semibold text-care hover:bg-care-surface focus-visible:outline-2 focus-visible:outline-cobalt"
-                      >
-                        <Phone className="h-3.5 w-3.5" aria-hidden /> Call back {prettyPhone(h.callback_phone)}
-                      </a>
-                    )}
+                    {h.callback_phone && <CallBackLink phone={h.callback_phone} />}
                     {h.desk_alert && (
                       <span
                         className={`font-semibold ${h.desk_alert.status === "SENT" ? "text-success" : "text-danger"}`}

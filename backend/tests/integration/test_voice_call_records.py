@@ -1,12 +1,13 @@
 """Calls are saved to Postgres after every turn: the staff Live Calls panel and a call in progress survive an
 API restart, and the caller's spoken phone number is never stored."""
 
+import asyncpg
 import pytest
 
 from app.journeyguard.config import settings
 from app.journeyguard.routes.voice import _ORCHESTRATOR
 from app.voice_agent.live_calls import live_calls
-from tests.conftest import cleanup_isolated_patient, seed_isolated_patient_and_slot
+from tests.conftest import asyncpg_dsn, cleanup_isolated_patient, seed_isolated_patient_and_slot
 
 
 async def _turn(harness, sid: str, utterance: str, **extra):
@@ -72,3 +73,32 @@ async def test_unknown_call_is_404_and_needs_staff_or_agent(harness):
     assert r.status_code == 404
     r = await harness.client.get("/api/jg/v1/voice/calls/no-such-call", headers=harness.headers(role="patient"))
     assert r.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_a_hung_up_call_stays_ended_after_a_reload_or_restart(harness, monkeypatch):
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "")
+    monkeypatch.setattr(settings, "SMALLEST_API_KEY", "")
+    staff = harness.headers(role="staff")
+    sid = "hangup-saved-1"
+    try:
+        live_calls.line_opened(sid)
+        await _turn(harness, sid, "What are your OPD timings?")
+        await _ORCHESTRATOR.end_call(
+            api_client=harness.client, token=harness.token(role="voice_agent"), session_id=sid
+        )
+
+        # The API restarts: this process forgets the call, and the panel reads it back from Postgres.
+        live_calls._calls.pop(sid, None)
+        listed = (await harness.client.get("/api/jg/v1/voice/calls", headers=staff)).json()["items"]
+        card = next(c for c in listed if c["session_id"] == sid)
+        assert card["status"] == "ENDED" and card["ended_at"]
+    finally:
+        _ORCHESTRATOR._sessions.pop(sid, None)
+        live_calls._calls.pop(sid, None)
+        live_calls.line_closed(sid)
+        conn = await asyncpg.connect(asyncpg_dsn(settings.ADMIN_DATABASE_URL))  # the app may not delete calls
+        try:
+            await conn.execute("DELETE FROM journeyguard.voice_calls WHERE session_key = $1", sid)
+        finally:
+            await conn.close()

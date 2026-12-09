@@ -9,6 +9,7 @@ from app.journeyguard.deps.auth import Actor, decode_token
 from app.journeyguard.routes import voice, web_call
 from app.journeyguard.routes.voice import _caller_patient_id, _caller_session
 from app.journeyguard.routes.web_call import caller_view
+from app.voice_agent.live_calls import live_calls
 
 SESSION = "/api/jg/v1/call/session"
 SOCKET = "/api/jg/v1/voice/ws"
@@ -247,3 +248,20 @@ def test_long_utterances_are_refused_and_quiet_calls_end(web_app, monkeypatch):
         assert _until(ws, "turn.ignored")[-1] == {"type": "turn.ignored", "turn_id": "big", "reason": "too_long"}
         assert _until(ws, "call.ended")[-1] == {"type": "call.ended", "reason": "idle"}
     assert web_call.lines.in_use() == 0
+
+
+def test_hanging_up_ends_the_call_for_staff_at_once(web_app):
+    client, _ = web_app
+    call = _new_call(client)
+    sid = call["session_id"]
+    try:
+        with client.websocket_connect(SOCKET) as ws:
+            ws.send_json({"token": call["token"], "greet": False})
+            _until(ws, "state", "listening")
+            live_calls.record_turn(payload={"session_id": sid, "transcript": "hello", "reply_text": "Hi"}, latencies={})
+            live_calls._calls[sid]["last_activity_at"] = "2026-01-01T00:00:00+00:00"  # quiet for a long time
+            assert live_calls.view(live_calls._calls[sid])["status"] == "ACTIVE"  # but still on the line
+            ws.send_json({"type": "hangup"})
+        assert live_calls.view(live_calls._calls[sid])["status"] == "ENDED"
+    finally:
+        live_calls._calls.pop(sid, None)
