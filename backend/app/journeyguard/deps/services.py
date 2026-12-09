@@ -1,10 +1,12 @@
 from functools import lru_cache
 
 import httpx
+from fastapi import Depends
 
 from app.journeyguard.config import settings
 from app.journeyguard.gateways.mock_gateway import MockHospitalGateway
 from app.journeyguard.services.booking_service import BookingService
+from app.journeyguard.services.desk_alerts import DeskAlerter
 from app.journeyguard.services.escalation_service import EscalationService
 from app.journeyguard.services.journey_mover import JourneyMover
 from app.journeyguard.services.queue import EventBusAndQueue
@@ -22,6 +24,11 @@ def get_uow_factory() -> UnitOfWorkFactory:
 @lru_cache(maxsize=1)
 def get_queue() -> EventBusAndQueue:
     return EventBusAndQueue(redis_url=settings.REDIS_URL)
+
+
+def get_desk_alerter(uow_factory: UnitOfWorkFactory = Depends(get_uow_factory)) -> DeskAlerter:
+    """The desk phone alerter (ntfy). Disabled, and a no-op, until DESK_ALERT_NTFY_TOPIC is set."""
+    return DeskAlerter.from_settings(uow_factory)
 
 
 _IN_PROCESS_APP = None

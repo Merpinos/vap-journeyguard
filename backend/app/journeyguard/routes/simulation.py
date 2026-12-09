@@ -3,12 +3,13 @@ import json
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from app.journeyguard.config import settings
 from app.journeyguard.deps.auth import Actor, issue_token, require_roles
+from app.journeyguard.deps.network import is_local_request
 from app.journeyguard.deps.services import get_simulation_service
 from app.journeyguard.schemas.errors import Forbidden
 from app.journeyguard.schemas.simulation import ActionIn, CreateRunIn, FaultIn
@@ -25,10 +26,14 @@ class DevTokenIn(BaseModel):
 
 
 @router.post("/auth/dev-token")
-async def issue_dev_token(body: DevTokenIn) -> dict[str, str]:
+async def issue_dev_token(body: DevTokenIn, request: Request) -> dict[str, str]:
     """Demo-only helper for issuing prototype HS256 JWTs in local UI sessions."""
     if settings.JG_ENV != "demo":
         raise Forbidden("Dev token endpoint is disabled outside demo mode")
+    if not is_local_request(request):
+        # Any role can be asked for here, so it never answers through a tunnel: a public call link
+        # (/call through ngrok) must not hand out staff or admin tokens to whoever finds the address.
+        raise Forbidden("Dev tokens are only issued to the console on this machine")
     tok = issue_token(
         sub=body.sub,
         role=body.role,

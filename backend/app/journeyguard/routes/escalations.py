@@ -3,8 +3,9 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Response
 
 from app.journeyguard.deps.auth import Actor, require_roles
-from app.journeyguard.deps.services import get_escalation_service, get_uow_factory
+from app.journeyguard.deps.services import get_desk_alerter, get_escalation_service, get_uow_factory
 from app.journeyguard.schemas.escalations import HandoffCompleteIn, RaiseEscalationIn, ResolveEscalationIn
+from app.journeyguard.services.desk_alerts import DeskAlerter
 from app.journeyguard.services.escalation_service import EscalationService
 from app.journeyguard.uow import UnitOfWorkFactory
 
@@ -18,9 +19,18 @@ async def raise_escalation(
     response: Response,
     actor: Actor = Depends(require_roles("system", "voice_agent", "staff", "judge")),
     svc: EscalationService = Depends(get_escalation_service),
+    alerter: DeskAlerter = Depends(get_desk_alerter),
 ):
     data, created = await svc.raise_escalation(journey_id, body, actor)
     response.status_code = 201 if created else 200
+    if created:
+        alerter.notify_emergency(
+            journey_id=str(data["journey_id"]),
+            journey_code=data.get("journey_code"),
+            summary=str(data.get("concern_summary") or ""),
+            callback_phone=body.callback_phone,
+            escalation_id=str(data["escalation_id"]),
+        )
     return data
 
 

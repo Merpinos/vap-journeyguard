@@ -9,6 +9,13 @@ interface LiveCallsPanelProps {
   onOpenJourney?: (journeyId: string) => void;
 }
 
+/** Where the call came in: the web call page (/call), the phone line, or the staff console. */
+function channelOf(sessionId: string): string | null {
+  if (sessionId.startsWith("web-")) return "Web call";
+  if (sessionId.startsWith("phone-")) return "Phone line";
+  return null;
+}
+
 const OUTCOME_STYLE: Record<string, string> = {
   CONFIRMED: "bg-[#ECFDF3] text-[#1B7F4B]",
   MOVED: "bg-[#ECFDF3] text-[#1B7F4B]",
@@ -77,6 +84,11 @@ function CallRow({ call, onOpenJourney }: { call: LiveCall; onOpenJourney?: (id:
               {call.status === "ACTIVE" ? "Live" : "Ended"}
             </span>
             <p className="text-sm font-bold text-[#0A2540]">{call.caller_name || "Unidentified caller"}</p>
+            {channelOf(call.session_id) && (
+              <span className="inline-flex items-center gap-1 rounded-md bg-[#EEF4FF] px-2 py-0.5 text-xs font-semibold text-[#3538CD]">
+                <PhoneCall className="h-3 w-3" aria-hidden /> {channelOf(call.session_id)}
+              </span>
+            )}
             {call.identity_verified ? (
               <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#1B7F4B]">
                 <ShieldCheck className="h-3.5 w-3.5" aria-hidden /> Verified

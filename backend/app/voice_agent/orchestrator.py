@@ -717,6 +717,11 @@ class ConversationState:
     # Last phone number heard on this call. Held in memory only: transcripts sent to the model,
     # stored, or logged keep it redacted, so tools read it from here.
     spoken_phone: str | None = None
+    # Where the front desk can call this caller back (typed on the web call page, or the phone line's caller ID).
+    # Never shown to the model; it only travels with a handoff or emergency to the desk phone alert.
+    callback_phone: str | None = None
+    # How the caller reached us: "console" (staff console and demo), "web" (the /call page) or "phone".
+    channel: str = "console"
     last_utterance: str | None = None
     journey_state: str | None = None
     time_preference: str | None = None
@@ -732,6 +737,7 @@ class ConversationState:
     intake_missing: list[str] | None = None
     distress_signals: int = 0
     handoff_requested: bool = False
+    handoff_id: str | None = None
     journey_id: str | None = None
     journey_code: str | None = None
     jg_session_id: str | None = None
@@ -739,7 +745,8 @@ class ConversationState:
     messages: list[dict[str, Any]] = field(default_factory=list)
 
 
-_STATE_NOT_SAVED = frozenset({"spoken_phone"})  # the caller's number is never written anywhere unredacted
+# Phone numbers stay out of saved call state: the call-back number is saved only with a handoff, for the desk.
+_STATE_NOT_SAVED = frozenset({"spoken_phone", "callback_phone"})
 
 
 def state_snapshot(st: ConversationState) -> dict[str, Any]:
@@ -1441,6 +1448,7 @@ class VoiceReceptionistOrchestrator:
                 risk_source="CIRCUIT_BREAKER",
                 urgency=str(args.get("urgency") or "EMERGENT"),
                 session_id=st.jg_session_id,
+                callback_phone=st.callback_phone,
             )
 
         if name == "transfer_to_staff":
@@ -1462,19 +1470,34 @@ class VoiceReceptionistOrchestrator:
                     "unfinished_request": st.pending_request,
                     "caller_name": st.caller_name if st.identity_verified else None,
                     "call_ref": st.session_id,
+                    "callback_phone": st.callback_phone,
                 },
                 headers=headers,
             )
             if r.status_code >= 400:
                 return {"error": True, "status_code": r.status_code, "message": "Give the caller the front-desk number and apologise."}
             st.handoff_requested = True
-            return {
-                **r.json(),
-                "say": (
+            st.handoff_id = str(r.json().get("handoff_id") or "") or None
+            if st.callback_phone:
+                # Web and phone-line calls: the desk phone was alerted and calls the caller back.
+                say = (
+                    "Tell the caller you have passed on what they told you to the front-desk team, so they will not need to "
+                    "repeat it, and that the team will call them back shortly on the number they gave. Ask if there is "
+                    "anything else you can help with meanwhile."
+                )
+            elif st.channel == "web":
+                # The call page shows a box for a call-back number as soon as the handoff is queued.
+                say = (
+                    "Tell the caller you have passed on what they told you to the front-desk team, so they will not need to "
+                    "repeat it, and ask them to type their mobile number in the box on their screen so the team can call "
+                    "them back. Ask if there is anything else you can help with meanwhile."
+                )
+            else:
+                say = (
                     "Tell the caller you are connecting them to the front-desk team now, that you have passed on what they "
                     "told you so they will not need to repeat it, and to please stay on the line."
-                ),
-            }
+                )
+            return {**r.json(), "say": say}
 
         return {"error": True, "message": f"Unknown tool {name}"}
 
@@ -1886,6 +1909,7 @@ class VoiceReceptionistOrchestrator:
                     risk_source="CIRCUIT_BREAKER",
                     urgency="EMERGENT",
                     session_id=st.jg_session_id,
+                    callback_phone=st.callback_phone,
                 )
                 tool_calls_log.append({"name": "escalate_to_human_staff", "result": esc_res})
                 reply_text = str(esc_res.get("spoken_text") or "")
@@ -2279,6 +2303,30 @@ class VoiceReceptionistOrchestrator:
         except Exception:
             logger.debug("live call publish failed", exc_info=True)
 
+    async def add_callback_phone(
+        self,
+        *,
+        api_client: httpx.AsyncClient,
+        token: str,
+        session_id: str,
+        phone: str,
+    ) -> dict[str, Any]:
+        """The caller typed a call-back number during the call. It goes with any later handoff or emergency, and is
+        added to a handoff already waiting for the desk (whose phone is then alerted again, with the number)."""
+        await self._restore_session(api_client, token, session_id)
+        st = self._sessions.get(session_id)
+        if st is None:
+            return {"saved": True, "handoff_updated": False}  # no turn yet: the socket passes it with the first one
+        st.callback_phone = phone
+        if not st.handoff_id:
+            return {"saved": True, "handoff_updated": False}
+        r = await api_client.post(
+            f"/api/jg/v1/handoffs/{st.handoff_id}/callback",
+            json={"callback_phone": phone},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        return {"saved": True, "handoff_updated": r.status_code < 400}
+
     async def _restore_session(self, api_client: httpx.AsyncClient, token: str, session_id: str | None) -> None:
         """A call this process does not know (the API restarted mid-call) continues from its saved state."""
         if not session_id or session_id in self._sessions:
@@ -2313,6 +2361,8 @@ class VoiceReceptionistOrchestrator:
         session_id: str | None = None,
         language_hint: str | None = None,
         synthesize_audio: bool = True,
+        callback_phone: str | None = None,
+        channel: str | None = None,
     ) -> AsyncIterator[dict[str, Any]]:
         t_start = time.perf_counter()
         latencies: dict[str, float] = {}
@@ -2323,6 +2373,10 @@ class VoiceReceptionistOrchestrator:
             journey_id=journey_id,
             language=language_hint or "en",
         )
+        if callback_phone:
+            st.callback_phone = callback_phone
+        if channel:
+            st.channel = channel
 
         transcript = (utterance or "").strip()
         if not transcript and audio_wav_b64:

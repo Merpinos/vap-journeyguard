@@ -1,5 +1,9 @@
 """Intake grounding, cross-call memory and handoff detection in the voice receptionist."""
 
+import json
+
+import httpx
+
 from app.voice_agent.live_calls import LiveCallBoard
 from app.voice_agent.orchestrator import (
     _DISTRESS_RE,
@@ -113,3 +117,29 @@ def test_live_call_shows_handoff_and_intake():
     assert call["escalation"] is None  # a handoff is not an emergency
     assert any(n["channel"] == "Queue" for n in call["notifications"])
     assert call["turns"][-1]["tools"] == [{"name": "transfer_to_staff", "outcome": "QUEUED"}]
+
+
+
+async def test_handoff_wording_follows_the_call_channel():
+    """Console callers hear "stay on the line"; web callers are asked to type a number unless they gave one."""
+    sent: list[dict] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        return httpx.Response(201, json={"handoff_id": "h-1", "status": "QUEUED_FOR_FRONT_DESK"})
+
+    async def handoff(**kw) -> str:
+        st = ConversationState(session_id="c1", escalation_journey_id="J-1", **kw)
+        async with httpx.AsyncClient(transport=httpx.MockTransport(answer), base_url="http://jg") as api:
+            res = await VoiceReceptionistOrchestrator()._execute_tool(
+                "transfer_to_staff", {"summary": "Billing question"}, api_client=api, token="t", bridge=None, st=st
+            )
+        assert res["handoff_id"] == "h-1" and st.handoff_id == "h-1"
+        return res["say"]
+
+    assert "stay on the line" in await handoff()
+    web = await handoff(channel="web")
+    assert "type their mobile number" in web and "stay on the line" not in web
+    known = await handoff(channel="web", callback_phone="+919812345678")
+    assert "call them back shortly on the number they gave" in known
+    assert sent[0]["callback_phone"] is None and sent[-1]["callback_phone"] == "+919812345678"

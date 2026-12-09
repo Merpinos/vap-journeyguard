@@ -19,10 +19,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from app.journeyguard.deps.auth import Actor, assert_journey_access, require_roles
-from app.journeyguard.deps.services import get_queue, get_report_service, get_uow_factory
+from app.journeyguard.deps.services import get_desk_alerter, get_queue, get_report_service, get_uow_factory
 from app.journeyguard.models import Patient, PatientJourney, PendingTask
-from app.journeyguard.schemas.errors import NotFound
+from app.journeyguard.schemas.errors import NotFound, ValidationErrorJG
 from app.journeyguard.security.redaction import redact_text
+from app.journeyguard.services.desk_alerts import DeskAlert, DeskAlerter
+from app.journeyguard.services.phone_numbers import normalize_phone
 from app.journeyguard.services.queue import EventBusAndQueue
 from app.journeyguard.services.report_service import ReportService
 from app.journeyguard.uow import UnitOfWorkFactory
@@ -66,6 +68,12 @@ class HandoffIn(BaseModel):
     unfinished_request: dict[str, Any] | None = None
     caller_name: str | None = Field(default=None, max_length=120)
     call_ref: str | None = Field(default=None, max_length=64)
+    # The number the desk should call back: typed on the web call page, or the phone line's caller ID.
+    callback_phone: str | None = Field(default=None, max_length=24)
+
+
+class CallbackIn(BaseModel):
+    callback_phone: str = Field(..., max_length=24)
 
 
 class VisitCompletedIn(BaseModel):
@@ -185,9 +193,12 @@ async def request_handoff(
     actor: Actor = Depends(require_roles("voice_agent", "staff", "system")),
     uow_factory: UnitOfWorkFactory = Depends(get_uow_factory),
     queue: EventBusAndQueue = Depends(get_queue),
+    alerter: DeskAlerter = Depends(get_desk_alerter),
 ) -> dict[str, Any]:
-    """Queue a non-emergency handoff to the front desk. The journey keeps running (no ESCALATED state)."""
+    """Queue a non-emergency handoff to the front desk. The journey keeps running (no ESCALATED state).
+    The desk phone is alerted (if set up) for a new handoff, or when a call-back number arrives for a waiting one."""
     summary = _clean(body.summary, 600)
+    callback = normalize_phone(body.callback_phone)
     async with uow_factory() as uow:
         j = await uow.journeys.lock(journey_id)
         if j is None:
@@ -209,6 +220,10 @@ async def request_handoff(
             "call_ref": body.call_ref,
             "requested_at": datetime.now(timezone.utc).isoformat(),
         }
+        new_number = False
+        if callback:
+            new_number = open_task is not None and (open_task.payload or {}).get("callback_phone") != callback
+            payload["callback_phone"] = callback
         if open_task is not None:
             open_task.payload = {**(open_task.payload or {}), **payload}
             task, created = open_task, False
@@ -234,12 +249,92 @@ async def request_handoff(
             "ts": datetime.now(timezone.utc).isoformat(),
         })
         uow.after_commit(lambda: queue.publish_staff(msg))
+        if created or new_number:
+            alert = {
+                "task_id": str(task.task_id),
+                "journey_id": str(j.journey_id),
+                "journey_code": j.journey_code,
+                "reason": body.reason,
+                "summary": summary,
+                "caller_name": payload["caller_name"],
+                "callback_phone": (task.payload or {}).get("callback_phone"),
+            }
+            uow.after_commit(lambda: alerter.notify_handoff(**alert))
         return {
             "handoff_id": str(task.task_id),
             "created": created,
             "status": "QUEUED_FOR_FRONT_DESK",
             "journey_state": j.state,
         }
+
+
+@router.post("/handoffs/{handoff_id}/callback")
+async def add_handoff_callback(
+    handoff_id: UUID,
+    body: CallbackIn,
+    actor: Actor = Depends(require_roles("voice_agent", "staff", "system")),
+    uow_factory: UnitOfWorkFactory = Depends(get_uow_factory),
+    alerter: DeskAlerter = Depends(get_desk_alerter),
+) -> dict[str, Any]:
+    """The caller gave a call-back number after asking for a person: save it on the waiting handoff and alert the
+    desk phone again, now with the number to call."""
+    number = normalize_phone(body.callback_phone)
+    if number is None:
+        raise ValidationErrorJG("That does not look like a phone number")
+    async with uow_factory() as uow:
+        task = await uow.session.get(PendingTask, handoff_id)
+        if task is None or task.task_type != HANDOFF_TASK:
+            raise NotFound("Handoff not found")
+        j = await uow.journeys.lock(task.journey_id)  # the journey lock first, as in request_handoff
+        if j is None:
+            raise NotFound("Journey not found")
+        assert_journey_access(actor, j)
+        await uow.session.refresh(task, with_for_update=True)
+        p = dict(task.payload or {})
+        changed = task.status == "PENDING" and p.get("callback_phone") != number
+        if changed:
+            p["callback_phone"] = number
+            task.payload = p
+            alert = {
+                "task_id": str(task.task_id),
+                "journey_id": str(j.journey_id),
+                "journey_code": j.journey_code,
+                "reason": str(p.get("reason") or "CALLER_REQUEST"),
+                "summary": str(p.get("summary") or ""),
+                "caller_name": p.get("caller_name"),
+                "callback_phone": number,
+            }
+            uow.after_commit(lambda: alerter.notify_handoff(**alert))
+        return {
+            "handoff_id": str(task.task_id),
+            "status": task.status,
+            "callback_saved": changed,
+            "desk_alerted": changed and alerter.enabled,
+        }
+
+
+@router.post("/desk-alerts/test")
+async def test_desk_phone(
+    actor: Actor = Depends(require_roles("staff", "admin")),
+    alerter: DeskAlerter = Depends(get_desk_alerter),
+) -> dict[str, Any]:
+    """Send one test push to the desk phone, to check the ntfy set-up."""
+    if not alerter.enabled:
+        return {
+            "enabled": False,
+            "sent": False,
+            "message": "Desk phone alerts are off: set DESK_ALERT_NTFY_TOPIC in backend/.env and restart the API.",
+        }
+    sent = await alerter.send(DeskAlert(kind="test"))
+    return {
+        "enabled": True,
+        "sent": sent,
+        "message": (
+            "Test alert sent: check the desk phone."
+            if sent
+            else "The alert could not be sent: check the topic, and that this computer is online."
+        ),
+    }
 
 
 @router.get("/handoffs")
@@ -251,7 +346,7 @@ async def list_handoffs(
 ) -> dict[str, Any]:
     async with uow_factory() as uow:
         stmt = (
-            select(PendingTask, PatientJourney.journey_code, Patient.full_name)
+            select(PendingTask, PatientJourney.journey_code, Patient.full_name, Patient.phone)
             .join(PatientJourney, PatientJourney.journey_id == PendingTask.journey_id)
             .join(Patient, Patient.patient_id == PatientJourney.patient_id)
             .where(PendingTask.task_type == HANDOFF_TASK)
@@ -263,7 +358,7 @@ async def list_handoffs(
         rows = (await uow.session.execute(stmt)).all()
         now = datetime.now(timezone.utc)
         items = []
-        for task, code, full_name in rows:
+        for task, code, full_name, phone_on_file in rows:
             p = task.payload or {}
             items.append({
                 "handoff_id": str(task.task_id),
@@ -273,6 +368,16 @@ async def list_handoffs(
                 "reason": p.get("reason"),
                 "summary": p.get("summary"),
                 "unfinished_request": p.get("unfinished_request"),
+                "callback_phone": (
+                    p.get("callback_phone")
+                    or (p.get("desk_alert") or {}).get("callback_phone")
+                    or (normalize_phone(phone_on_file) if phone_on_file != "0000000000" else None)
+                ),
+                "desk_alert": (
+                    {"status": p["desk_alert"].get("status"), "at": p["desk_alert"].get("at")}
+                    if isinstance(p.get("desk_alert"), dict)
+                    else None
+                ),
                 "status": task.status,
                 "requested_at": task.created_at.isoformat(),
                 "waiting_s": int((now - task.created_at).total_seconds()),

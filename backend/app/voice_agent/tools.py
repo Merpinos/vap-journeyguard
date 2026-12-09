@@ -318,6 +318,7 @@ class VoiceAgentBridge:
         urgency: str = "IMMEDIATE",
         unfinished_request: dict[str, Any] | None = None,
         session_id: str | None = None,
+        callback_phone: str | None = None,
     ) -> dict[str, Any]:
         if not self.enabled:
             return {"jg_enabled": False, "escalated": False}
@@ -331,6 +332,8 @@ class VoiceAgentBridge:
             payload["unfinished_request"] = unfinished_request
         if session_id:
             payload["session_id"] = session_id
+        if callback_phone:
+            payload["callback_phone"] = callback_phone
 
         resp = await self.client.post(
             f"/api/jg/v1/journeys/{journey_id}/escalations",

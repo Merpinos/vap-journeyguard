@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CheckCircle2, UserRound } from "lucide-react";
+import { BellRing, CheckCircle2, Phone, UserRound } from "lucide-react";
 import type { StaffHandoff } from "../../lib/types";
 
 interface HandoffsPanelProps {
@@ -9,6 +9,8 @@ interface HandoffsPanelProps {
   busyId: string | null;
   onResolve: (handoffId: string, note: string) => void;
   onOpenJourney?: (journeyId: string) => void;
+  /** Sends one test push to the desk phone and returns what happened. */
+  onTestDeskPhone?: () => Promise<string>;
 }
 
 const REASON_LABEL: Record<StaffHandoff["reason"], string> = {
@@ -25,6 +27,14 @@ function waited(seconds: number): string {
   return `${Math.round(seconds / 3600)} h`;
 }
 
+function prettyPhone(e164: string): string {
+  return /^\+91\d{10}$/.test(e164) ? `+91 ${e164.slice(3, 8)} ${e164.slice(8)}` : e164;
+}
+
+function clock(iso: string): string {
+  return new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
+}
+
 function unfinished(req: Record<string, string> | null): string | null {
   if (!req) return null;
   const parts = [req.intent, req.department, req.doctor, req.preferred_time].filter(Boolean);
@@ -32,17 +42,48 @@ function unfinished(req: Record<string, string> | null): string | null {
 }
 
 /** Non-urgent callers the AI receptionist passed to the front desk (emergencies use the red banner). */
-export function HandoffsPanel({ handoffs, busyId, onResolve, onOpenJourney }: HandoffsPanelProps) {
+export function HandoffsPanel({ handoffs, busyId, onResolve, onOpenJourney, onTestDeskPhone }: HandoffsPanelProps) {
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [testing, setTesting] = useState(false);
+  const [deskMessage, setDeskMessage] = useState<string | null>(null);
+
+  const testDeskPhone = async () => {
+    if (!onTestDeskPhone) return;
+    setTesting(true);
+    try {
+      setDeskMessage(await onTestDeskPhone());
+    } catch (err) {
+      setDeskMessage(err instanceof Error ? err.message : "The test alert could not be sent");
+    } finally {
+      setTesting(false);
+    }
+  };
 
   return (
     <section className="overflow-hidden rounded-xl border border-[#D0D5DD] bg-white shadow-sm">
-      <header className="flex items-center justify-between border-b border-[#E4E7EC] px-5 py-4">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E7EC] px-5 py-4">
         <h2 className="flex items-center gap-2 text-lg font-bold text-[#0A2540]">
           <UserRound className="h-5 w-5 text-[#3538CD]" aria-hidden /> Callers waiting for a person
         </h2>
-        <span className="text-xs font-semibold text-[#475467]">{handoffs.length} waiting</span>
+        <div className="flex items-center gap-3">
+          {onTestDeskPhone && (
+            <button
+              type="button"
+              onClick={testDeskPhone}
+              disabled={testing}
+              className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-[#D0D5DD] bg-white px-2.5 text-xs font-semibold text-[#0A2540] hover:bg-[#F3F8FD] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[#1D6FB8]"
+            >
+              <BellRing className="h-3.5 w-3.5" aria-hidden /> {testing ? "Sending…" : "Test desk phone"}
+            </button>
+          )}
+          <span className="text-xs font-semibold text-[#475467]">{handoffs.length} waiting</span>
+        </div>
       </header>
+      {deskMessage && (
+        <p role="status" className="border-b border-[#E4E7EC] bg-[#F9FAFB] px-5 py-2 text-xs text-[#475467]">
+          {deskMessage}
+        </p>
+      )}
       {handoffs.length === 0 ? (
         <p className="p-5 text-sm text-[#475467]">
           No one is waiting. When a caller asks for a person, or is upset or confused, the receptionist queues them
@@ -65,6 +106,27 @@ export function HandoffsPanel({ handoffs, busyId, onResolve, onOpenJourney }: Ha
                   </span>
                 </div>
                 {h.summary && <p className="text-sm text-[#344054]">{h.summary}</p>}
+                {(h.callback_phone || h.desk_alert) && (
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    {h.callback_phone && (
+                      <a
+                        href={`tel:${h.callback_phone}`}
+                        className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-[#B2CCFF] bg-[#EEF4FF] px-2.5 font-semibold text-[#3538CD] hover:bg-[#E0EAFF] focus-visible:outline-2 focus-visible:outline-[#1D6FB8]"
+                      >
+                        <Phone className="h-3.5 w-3.5" aria-hidden /> Call back {prettyPhone(h.callback_phone)}
+                      </a>
+                    )}
+                    {h.desk_alert && (
+                      <span
+                        className={`font-semibold ${h.desk_alert.status === "SENT" ? "text-[#1B7F4B]" : "text-[#B42318]"}`}
+                      >
+                        {h.desk_alert.status === "SENT"
+                          ? `Desk phone alerted at ${clock(h.desk_alert.at)}`
+                          : "Desk phone alert failed: call back from here"}
+                      </span>
+                    )}
+                  </div>
+                )}
                 {pending && (
                   <p className="text-xs text-[#475467]">
                     <span className="font-semibold">Unfinished request:</span> {pending}
