@@ -280,6 +280,7 @@ async def test_phase13_indian_slots_fuzzy_booking_patient_record_and_autorun(har
     assert reg.status_code == 201
     pat_id = reg.json()["patient_id"]
     jid = reg.json()["journey_id"]
+    booked_slot = "SLOT-201-B"
 
     try:
         turn = await harness.client.post(
@@ -298,7 +299,9 @@ async def test_phase13_indian_slots_fuzzy_booking_patient_record_and_autorun(har
         assert tdata["journey_state"] == "APPOINTMENT_CONFIRMED"
         book_tc = next(tc for tc in tdata["tool_calls"] if tc["name"] == "book_appointment")
         assert book_tc["result"]["verified"] is True
-        assert book_tc["result"]["slot_id"] == "SLOT-201-B"
+        booked_slot = book_tc["result"]["slot_id"]
+        # Dr. Priya Sharma's seeded 11:00 slot, or her next open one once that fixed seed date has passed.
+        assert booked_slot.startswith("SLOT-201"), booked_slot
 
         # 3. Verify GET /patients/{id}/record returns stored PostgreSQL tables + confirmed booking
         rec = await harness.client.get(f"/api/jg/v1/patients/{pat_id}/record", headers=staff_hdrs)
@@ -307,12 +310,15 @@ async def test_phase13_indian_slots_fuzzy_booking_patient_record_and_autorun(har
         assert rdata["patient"]["patient_id"] == pat_id
         assert rdata["journey"]["state"] == "APPOINTMENT_CONFIRMED"
         assert rdata["storage_tables"]["appointments"].startswith("journeyguard.appointment_requests")
-        assert any(a["slot_id"] == "SLOT-201-B" and a["verified"] for a in rdata["appointment_requests"])
+        assert any(a["slot_id"] == booked_slot and a["verified"] for a in rdata["appointment_requests"])
     finally:
         await cleanup_isolated_patient(pat_id, "NO-SLOT", "NO-REP")
         conn = await asyncpg.connect(_asyncpg_dsn(settings.ADMIN_DATABASE_URL))
         try:
-            await conn.execute("UPDATE mock_hospital.slots SET status = 'OPEN' WHERE slot_id = 'SLOT-201-B'")
+            await conn.execute(
+                "UPDATE mock_hospital.slots SET status = 'OPEN' WHERE slot_id = ANY($1::text[])",
+                ["SLOT-201-B", booked_slot],
+            )
         finally:
             await conn.close()
 
