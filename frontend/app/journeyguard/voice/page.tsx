@@ -151,7 +151,12 @@ export default function VoiceReceptionistPage() {
   const [journeyId, setJourneyId] = useState<string | null>(null);
   const [journeyCode, setJourneyCode] = useState<string | null>(null);
   const [journeyState, setJourneyState] = useState<string>("NEW");
-  const [demoPhone] = useState<string>(() => `9${String(Math.floor(Math.random() * 1e9)).padStart(9, "7")}`);
+  // Random demo number, generated only in the browser: rendering it on the server would differ from the
+  // client and break hydration.
+  const [demoPhone, setDemoPhone] = useState<string>("9000000000");
+  useEffect(() => {
+    setDemoPhone(`9${String(Math.floor(Math.random() * 1e9)).padStart(9, "7")}`);
+  }, []);
   const [languageHint, setLanguageHint] = useState<"en" | "hi" | "hinglish">("hinglish");
 
   const [callActive, setCallActive] = useState(false);
