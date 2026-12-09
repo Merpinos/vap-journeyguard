@@ -30,6 +30,7 @@ from httpx import ASGITransport
 from app.journeyguard.config import settings
 from app.journeyguard.deps.auth import issue_token
 from app.journeyguard.routes.voice import get_orchestrator
+from app.voice_agent.live_calls import live_calls
 from app.voice_agent.telephony import (
     UtteranceDetector,
     phone_audio_to_wav,
@@ -133,6 +134,7 @@ class PhoneCall:
             st.spoken_phone = caller  # caller-ID: the caller still gives their name to be verified
             st.callback_phone = "+91" + caller  # where the desk calls back after a handoff
         st.channel = "phone"
+        live_calls.line_opened(self.session_id)
         greeting = await self.orch.get_greeting(language=self.language, synthesize_audio=True)
         if greeting.get("audio_wav_b64"):
             await self.play(greeting["audio_wav_b64"])
@@ -196,6 +198,18 @@ class PhoneCall:
         finally:
             if self.turn_task and not self.turn_task.done():
                 self.turn_task.cancel()
+            if started:
+                await self.end()
+
+    async def end(self) -> None:
+        """The phone call is over: staff see it Ended at once."""
+        try:
+            async with httpx.AsyncClient(
+                transport=ASGITransport(app=self.ws.app), base_url="http://voice-phone-internal", timeout=10.0
+            ) as internal:
+                await self.orch.end_call(api_client=internal, token=self.voice_token, session_id=self.session_id)
+        except Exception:
+            logger.warning("phone call end not recorded", exc_info=True)
 
 
 @router.websocket("/twilio/stream")

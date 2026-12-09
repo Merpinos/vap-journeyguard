@@ -23,6 +23,7 @@ from app.journeyguard.routes.web_call import WEB_CALLER_ROLE, caller_view, lines
 from app.journeyguard.schemas.errors import NotFound, Unauthenticated
 from app.journeyguard.services.phone_numbers import normalize_phone
 from app.journeyguard.uow import UnitOfWorkFactory
+from app.voice_agent.live_calls import live_calls
 from app.voice_agent.orchestrator import VoiceReceptionistOrchestrator
 
 router = APIRouter(prefix="/api/jg/v1/voice", tags=["voice"])
@@ -406,6 +407,7 @@ async def voice_websocket(websocket: WebSocket) -> None:
             return
 
     try:
+        live_calls.line_opened(session_id)
         await _safe_send({"type": "ready", "session_id": session_id})
         warm_task = asyncio.create_task(_ORCHESTRATOR.speech.warm_up())
         if web_call:
@@ -515,3 +517,15 @@ async def voice_websocket(websocket: WebSocket) -> None:
                 task.cancel()
         if web_call:
             web_lines.release(session_id)
+        await _end_call(websocket.app, voice_token, session_id)
+
+
+async def _end_call(app: Any, token: str, session_id: str) -> None:
+    """The caller's line closed (they hung up, the page closed, the call timed out or dropped): staff see it Ended."""
+    try:
+        async with httpx.AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://voice-ws-internal", timeout=10.0
+        ) as internal_client:
+            await _ORCHESTRATOR.end_call(api_client=internal_client, token=token, session_id=session_id)
+    except Exception:
+        logger.warning("call end not recorded", exc_info=True)

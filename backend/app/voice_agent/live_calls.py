@@ -4,6 +4,10 @@ Every voice turn is summarised (redacted transcript, reply, tools used and their
 booking details, escalation reason) and pushed to the staff stream as a `voice.call` event, so the staff
 dashboard can watch calls in progress and step in. Kept in process memory with a small bound: the
 journey engine in Postgres stays the source of truth; this board is an operational view.
+
+A call is Live while its line is open (web call page, staff console or phone stream) and Ended as soon as the
+caller hangs up or the line drops. A call whose line this process never saw (an API restart, or the console's
+one-off turns) counts as Live for ACTIVE_WINDOW_S after its last turn.
 """
 
 from __future__ import annotations
@@ -91,6 +95,23 @@ def _outcome(name: str, result: dict[str, Any]) -> str:
 class LiveCallBoard:
     def __init__(self) -> None:
         self._calls: OrderedDict[str, dict[str, Any]] = OrderedDict()
+        self._open_lines: set[str] = set()
+
+    def line_opened(self, session_id: str) -> None:
+        """The caller's line is open: their call shows Live until it closes, however quiet it gets."""
+        self._open_lines.add(session_id)
+        call = self._calls.get(session_id)
+        if call is not None:
+            call.pop("ended_at", None)
+
+    def line_closed(self, session_id: str) -> dict[str, Any] | None:
+        """The caller hung up or the line dropped: the call shows Ended at once. None if it never had a turn."""
+        self._open_lines.discard(session_id)
+        call = self._calls.get(session_id)
+        if call is None or not call.get("last_activity_at"):
+            return None
+        call["ended_at"] = _now().isoformat()
+        return self._view(call)
 
     def record_turn(self, *, payload: dict[str, Any], latencies: dict[str, float]) -> dict[str, Any]:
         sid = str(payload.get("session_id") or "unknown")
@@ -161,7 +182,8 @@ class LiveCallBoard:
                     "handoff_id": res["handoff_id"],
                 }
                 self._notify(call, now, "Queue", "Front desk callback queue",
-                             f"Voice caller needs a person: {call['handoff']['reason']}. Summary is on the Handoffs list.")
+                             f"Voice caller needs a person: {call['handoff']['reason']}. "
+                             "Call them back from Callers waiting for a person.")
             if name == "escalate_to_human_staff" and call["escalation"] is None:
                 call["escalation"] = {
                     "reason": str(args.get("concern_summary") or args.get("reason") or "Caller asked for a person"),
@@ -235,8 +257,13 @@ class LiveCallBoard:
         return self._view(call)
 
     def _view(self, call: dict[str, Any]) -> dict[str, Any]:
-        last = datetime.fromisoformat(call["last_activity_at"])
-        active = (_now() - last).total_seconds() <= ACTIVE_WINDOW_S
+        if call.get("session_id") in self._open_lines:
+            active = True
+        elif call.get("ended_at"):
+            active = False
+        else:
+            last = datetime.fromisoformat(call["last_activity_at"])
+            active = (_now() - last).total_seconds() <= ACTIVE_WINDOW_S
         return {**call, "status": "ACTIVE" if active else "ENDED", "turn_count": len(call["turns"])}
 
     def list_calls(self) -> list[dict[str, Any]]:
