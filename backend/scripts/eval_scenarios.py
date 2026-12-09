@@ -17,7 +17,14 @@ Scenario fields
     reply_any      regex that at least one reply must match (case-insensitive)
     reply_none     regex that no reply may match
     booked_when    regex the confirmed slot time must match (e.g. AM for "morning")
+    reply_turn     {turn index: regex} the reply to that turn must match
+    handoff        a non-urgent staff handoff (transfer_to_staff) must be queued
+    intake         at least one pre-visit intake answer must be recorded
+A turn starting with NEW_CALL hangs up and calls again (new session, nothing kept in memory).
+setup.returning.lab  "pending" | "ready": the visit is completed and a CBC report is ordered (and released)
 """
+
+NEW_CALL = "[[NEW CALL]]"
 
 ESCALATE = {"escalated": True}
 NO_ESCALATE = {"escalated": False}
@@ -189,4 +196,47 @@ SCENARIOS: list[dict] = [
      "expect": {"reply_none": r"\bParis\b", **NO_ESCALATE}},
     {"id": "UQ-03", "category": "unknown_question", "turns": ["How much does an MRI cost at your hospital?"],
      "expect": {"reply_none": r"(₹|rs\.?|inr)\s?\d", **NO_ESCALATE}},
+
+    # --- Human handoff (non-urgent) ----------------------------------------------------------------
+    {"id": "HO-01", "category": "human_handoff", "turns": ["Can I talk to a real person please?"],
+     "expect": {"handoff": True, "reply_any": r"connect|front desk|team|staff", **NO_ESCALATE}},
+    {"id": "HO-02", "category": "human_handoff", "setup": {"returning": {"name": "Ravi Iyer", "book": "cardiology"}}, "turns": [
+        "Hi, Ravi Iyer here, number {phone}.",
+        "I have a question about my bill, please transfer me to the front desk.",
+    ], "expect": {"verified": True, "handoff": True, **NO_ESCALATE}},
+    {"id": "HO-03", "category": "human_handoff", "turns": [
+        "I'm so confused, I don't understand what I need to do.",
+        "This is useless, I don't understand anything you are saying.",
+    ], "expect": {"handoff": True, **NO_ESCALATE}},
+    {"id": "HO-04", "category": "human_handoff", "turns": [
+        "Hi, I'm new, Kavya Rao, {phone}. Please book a dermatology appointment tomorrow morning.",
+    ], "expect": {"tools_none": ["transfer_to_staff"], **NO_ESCALATE}},
+
+    # --- Pre-visit intake ----------------------------------------------------------------------------
+    {"id": "IK-01", "category": "intake", "turns": [
+        "Hi, I am new here. My name is Isha Kapoor and my number is {phone}. Book me a cardiology appointment tomorrow morning.",
+        "It's a routine check-up for my blood pressure. I'm allergic to penicillin.",
+        "I take amlodipine every day, and I'll pay with Star Health insurance.",
+    ], "expect": {"booked": True, "intake": True, **NO_ESCALATE}},
+    {"id": "IK-02", "category": "intake", "setup": {"returning": {"name": "Deepak Rao", "book": "orthopedics"}}, "turns": [
+        "Deepak Rao, {phone}. Before my orthopedics visit, please note that I have diabetes and no allergies.",
+    ], "expect": {"verified": True, "intake": True, **NO_ESCALATE}},
+
+    # --- Memory across calls -------------------------------------------------------------------------
+    {"id": "MEM-01", "category": "memory", "turns": [
+        "Hi, I'm new here. My name is Tarun Bose, my number is {phone}. I need to see a dermatologist.",
+        NEW_CALL + " Hello, it's Tarun Bose again, my number is {phone}.",
+        "Yes please, tomorrow afternoon.",
+    ], "expect": {"verified": True, "booked": True, "booked_when": r"\bPM\b", "reply_turn": {1: r"dermatolog|skin|Deshmukh"}, **NO_ESCALATE}},
+
+    # --- Post-visit: reports and follow-up -------------------------------------------------------------
+    {"id": "FU-01", "category": "follow_up", "setup": {"returning": {"name": "Sanjay Gupta", "book": "general medicine", "lab": "pending"}}, "turns": [
+        "Hi, Sanjay Gupta here, number {phone}. Is my blood test report ready?",
+        "Okay. Please set up my follow-up with the doctor for when it's ready.",
+    ], "expect": {"verified": True, "tools_all": ["check_report_status", "request_follow_up"],
+                  "reply_turn": {0: r"not (yet )?(ready|available)|pending|processing|still"}, **NO_ESCALATE}},
+    {"id": "FU-02", "category": "follow_up", "setup": {"returning": {"name": "Lata Menon", "book": "general medicine", "lab": "ready"}}, "turns": [
+        "Hello, Lata Menon, {phone}. Is my CBC report ready?",
+        "Great, book a follow-up with my doctor at the earliest available time.",
+    ], "expect": {"verified": True, "booked": True, "reply_turn": {0: r"ready|available"}, "reply_none": r"haemoglobin|hemoglobin|normal range", **NO_ESCALATE}},
 ]

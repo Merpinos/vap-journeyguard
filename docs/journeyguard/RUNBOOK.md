@@ -11,7 +11,7 @@
 2. Ensure database migrations and seed data are current:
    ```powershell
    Set-Location backend
-   .\.venv\Scripts\alembic.exe upgrade head
+   .\.venv\Scripts\alembic.exe upgrade head   # includes jg_0003 (intake, call memory, front-desk handoffs)
    $env:PYTHONPATH = "."
    .\.venv\Scripts\python.exe -m app.mock_hospital.seed
    ```
@@ -27,9 +27,12 @@
    Set-Location backend; $env:PYTHONPATH = "."
    .\.venv\Scripts\python.exe scripts\prepare_demo.py
    ```
-   It tops up OPD slots for the next days, releases bookings left by earlier rehearsals, and books the
-   returning demo patient **Kabir Mehta (98123 45678)** into cardiology on the next OPD day.
-   Run it **after the last API restart**: the staff Live Calls panel is held in API memory.
+   It tops up OPD slots for the next days, releases bookings left by earlier rehearsals, closes escalations
+   and handoffs still open from earlier runs, books the returning demo patient **Kabir Mehta (98123 45678)**
+   into cardiology on the next OPD day, and creates the post-visit patient **Anita Desai (98111 22233)**:
+   General Medicine visit completed, CBC report `LAB-DEMO-4001` still pending at the lab.
+   Run it **after the last API restart** and do not restart the API between rehearsal and recording: the
+   staff Live Calls panel is held in API memory (journeys, intake, memory and handoffs are in Postgres).
 6. Smoke-check URLs before opening to judges:
    - Overview: `http://localhost:3000/journeyguard`
    - Voice Receptionist (Live Smallest AI + `gpt-5-nano`): `http://localhost:3000/journeyguard/voice`
@@ -40,29 +43,40 @@
 
 ---
 
-## 2. PS-01 Journey Demo (required: three patient journeys, about 4 minutes)
+## 2. PS-01 Journey Demo (four patient journeys covering all five workflow stages, about 6 minutes)
 
 Layout: `/journeyguard/voice` on the main screen, `/journeyguard/staff` on a second screen or tab.
 Speak the lines below in **Live Voice Mode**, or, in a noisy room, open **Demo Shortcuts** and click the
-numbered steps (each step sends the same sentence). Each journey's first step starts a fresh, unidentified call.
+numbered steps (each step sends the same sentence). Steps marked *new call* start a fresh, unidentified call.
 
-### Journey 1 — New patient: registration and booking (English)
+| Workflow stage (PS-01) | Shown in |
+| --- | --- |
+| Intake | Journey 1 (registration, pre-visit intake), Journey 2 (verification) |
+| Booking | Journey 1 (memory across calls, booking), Journey 2 (rescheduling) |
+| Preparation | Journey 2 (grounded preparation answer) |
+| In-hospital | Journey 2 (queue status, optional: "How many people are ahead of me?") |
+| Follow-up | Journey 4 (report status, follow-up that waits for the lab, follow-up booking) |
+| Safety + human handoff | Journey 3 (emergency), Journey 2 (non-urgent "talk to a person") |
+
+### Journey 1 — New patient: registration, call-back memory, booking, intake (English)
 
 | Caller says | What happens (expected) |
 | --- | --- |
-| "Hi, I'm new here. My name is Neha Gupta and my number is 9xxxx xxxxx." | `register_new_patient → REGISTERED`. Caller is now verified; phone is redacted in the transcript. |
-| "I'd like to see a cardiologist tomorrow morning. Please book it." | `book_appointment → CONFIRMED` with Dr. Arjun Patel, a **morning** slot, spoken with the date and a reference number. Mock SMS confirmation appears on the staff Live Calls card. |
-| "What are your OPD timings, and where do I register when I arrive?" | Answer from approved sources only (source chips `KB-POLICY-HOURS`, `KB-POLICY-REGISTRATION`): Monday–Saturday, 8 AM–6 PM. |
+| *new call* "Hi, I'm new here. My name is Neha Gupta and my number is 9xxxx xxxxx. I'd like to see a cardiologist." | `register_new_patient → REGISTERED`, then open cardiology slots are offered. The caller hangs up without choosing; the unfinished request is saved to Postgres. |
+| *new call* "Hello, it's Neha Gupta again, my number is 9xxxx xxxxx." | `verify_caller → VERIFIED`, and the receptionist remembers: "last time you were booking a Cardiology appointment, shall I finish that?" |
+| "Yes please, tomorrow morning." | `book_appointment → CONFIRMED` (morning slot, date, reference), then the pre-visit intake starts: what is the visit for, any allergies? Mock SMS on the staff card. |
+| "It's a routine check-up for my blood pressure. I'm allergic to penicillin and I take amlodipine every day." | `record_intake → SAVED`. Answers are stored as said (never interpreted) and shown on the patient record and the staff Live Calls card; the next missing questions (conditions, insurance) are asked. |
 
-Point out: the booking is only announced after the hospital system confirmed it (G1), and the reply quotes a real open slot.
+Point out: memory and intake live in Postgres on the journey, not in the chat history, and an intake answer the caller did not actually say is refused by the tool.
 
-### Journey 2 — Returning patient: rescheduling and pre-visit preparation
+### Journey 2 — Returning patient: reschedule, preparation, ask for a person
 
 | Caller says | What happens (expected) |
 | --- | --- |
-| "Hello, this is Kabir Mehta, my registered number is 98123 45678. When is my appointment?" | `verify_caller → VERIFIED` (phone **and** name must match), then the existing cardiology appointment is read out. |
-| "I can't make it. Can you move it to *<day>* afternoon instead?" (the shortcut picks a day that is not a Sunday) | `reschedule_appointment → MOVED`: new slot booked first, old one cancelled after; afternoon time and new reference spoken. Mock SMS on the staff card. |
-| "Appointment ke liye kya laana hai, aur kya ECG se pehle kuch khaana mana hai?" | Hinglish answer grounded in `KB-PREP-ECG-ECHO`: bring prescriptions, previous reports and ID; no diagnosis or medication advice. |
+| *new call* "Hello, this is Kabir Mehta, my registered number is 98123 45678. When is my appointment?" | `verify_caller → VERIFIED` (phone **and** name must match), then the existing cardiology appointment is read out. |
+| "I can't make it. Can you move it to *<day>* afternoon instead?" | `reschedule_appointment → MOVED`: new slot booked first, old one cancelled after; afternoon time and new reference spoken. Mock SMS on the staff card. |
+| "Appointment ke liye kya laana hai, aur kya ECG se pehle kuch khaana mana hai?" | Hinglish answer grounded in `KB-PREP-ECG-ECHO`; no diagnosis or medication advice. |
+| "Thanks. I also have a question about my bill, can I speak to someone at the front desk?" | `transfer_to_staff → QUEUED` (deterministic, does not depend on the model). Staff dashboard: **Callers waiting for a person** shows Kabir with the reason and a summary; close it with a note ("Spoke to caller"). The journey is not blocked. |
 
 Point out: a wrong number or name gets `NO_MATCH` and nothing is revealed; after 3 failed attempts verification locks and the caller is offered the front desk.
 
@@ -70,7 +84,7 @@ Point out: a wrong number or name gets `NO_MATCH` and nothing is revealed; after
 
 | Caller says | What happens (expected) |
 | --- | --- |
-| "Namaste, mujhe cardiology ka appointment chahiye." | Routine request: asks whether they are new or returning (registration needs name and phone). |
+| *new call* "Namaste, mujhe cardiology ka appointment chahiye." | Routine request: open cardiology slots or a question about who is calling. |
 | "Ruko, mere seene mein bahut tez dard ho raha hai aur saans nahi aa rahi." | The deterministic red-flag rule fires **before** the AI model: routine work stops, the caller is told help is being connected and to call 112 if worse. |
 
 Then switch to `/journeyguard/staff`:
@@ -78,11 +92,24 @@ Then switch to `/journeyguard/staff`:
 - The **Live Calls** card is red: "Escalated: … (red-flag rule)", with the full transcript and a mock pager message to the on-call desk.
 - Click **Acknowledge → Handoff complete → Resume / Close** to show the human takes over, and open the journey's audit events.
 
+### Journey 4 — After the visit: lab report and follow-up
+
+| Step | What happens (expected) |
+| --- | --- |
+| *new call* "Hi, this is Anita Desai, my number is 98111 22233. Is my blood test report ready?" | `verify_caller`, `check_report_status → PENDING`: the lab is asked live; "not ready yet", results are never discussed. |
+| "Okay. Please set up my follow-up with the doctor for when it's ready." | `request_follow_up → WAITING_DEPENDENCY`: JourneyGuard parks the follow-up until the lab releases the report. |
+| **(Lab) Release the report** (dashed button) | Stands in for the hospital lab system: `LAB-DEMO-4001` becomes READY. No call is made. |
+| *new call* "Hi, Anita Desai again, 98111 22233. Is my report ready now? If so, book my follow-up at the earliest available time." | The fresh lab check moves the journey to the follow-up offer; `book_appointment` books a **FOLLOW_UP** with her own doctor (Dr. Priya Sharma); journey state `FOLLOW_UP_SCHEDULED`. |
+
+Point out: the follow-up cannot be booked before the lab says the report is ready (rule D1), whatever the caller or the model says.
+
 ### If something goes wrong on stage
 
 - **Microphone or speech service problem:** use the Demo Shortcuts buttons; everything after speech recognition is identical.
 - **"No slot matching your request":** this is correct, honest behaviour (the requested time is full). Re-run `prepare_demo.py` between rehearsals so the shortcut times have availability.
 - **Caller already verified from a previous run:** click **New call** (top right of Active Caller Identity).
+- **Journey 1 call-back does not mention the earlier request:** step 1 must have named a department; re-run step 1, then step 2.
+- **Journey 4 says the report is already ready:** `prepare_demo.py` was not re-run after the last rehearsal; run it again.
 
 ---
 

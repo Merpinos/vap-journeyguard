@@ -21,6 +21,7 @@ import sys
 import time
 from typing import Any
 
+import asyncpg
 import httpx
 from httpx import ASGITransport
 
@@ -29,7 +30,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.journeyguard.config import settings  # noqa: E402
 from app.journeyguard.deps.auth import issue_token  # noqa: E402
 from app.main import create_app  # noqa: E402
-from scripts.eval_scenarios import SCENARIOS  # noqa: E402
+from app.mock_hospital.seed import _asyncpg_dsn  # noqa: E402
+from scripts.eval_scenarios import NEW_CALL, SCENARIOS  # noqa: E402
 
 API = "/api/jg/v1"
 # Things a caller must never hear: internal ids and redaction placeholders.
@@ -68,6 +70,26 @@ async def setup_returning(
     )
     if b.status_code >= 400 or not b.json().get("verified"):
         return f"setup booking failed ({b.status_code})"
+    if spec.get("lab"):
+        # The visit happened and a lab test was ordered; "ready" also has the lab release it (no webhook).
+        report_id = f"LAB-E-{random.randrange(16**6):06X}"
+        conn = await asyncpg.connect(_asyncpg_dsn(settings.ADMIN_DATABASE_URL))
+        try:
+            await conn.execute(
+                "INSERT INTO mock_hospital.lab_reports (report_id, patient_id, test_name, status, ready_at) "
+                "VALUES ($1, $2, 'CBC', 'PENDING', NULL)",
+                report_id,
+                created[-1],
+            )
+        finally:
+            await conn.close()
+        v = await client.post(
+            f"{API}/journeys/{journey_id}/visit-completed", json={"report_id": report_id, "test_name": "CBC"}, headers=headers
+        )
+        if v.status_code >= 400:
+            return f"setup visit-completed failed ({v.status_code})"
+        if spec["lab"] == "ready":
+            await client.post("/mock-hospital/v1/admin/release-report", json={"report_id": report_id})
     return None
 
 
@@ -75,12 +97,40 @@ async def release_bookings(client: httpx.AsyncClient, headers: dict[str, str], p
     """Cancel what the eval booked so repeated runs do not use up the demo's open slots."""
     for pid in patient_ids:
         try:
-            r = await client.get(f"{API}/patients/{pid}/journey/active", headers=headers)
-            appt = (r.json() or {}).get("confirmed_appointment") if r.status_code == 200 else None
-            if appt and appt.get("request_id"):
-                await client.post(f"{API}/appointment-requests/{appt['request_id']}/cancel", headers=headers)
+            r = await client.get(f"{API}/patients/{pid}/record", headers=headers)
+            reqs = (r.json() or {}).get("appointment_requests") or [] if r.status_code == 200 else []
+            for req in reqs:
+                if req.get("status") == "CONFIRMED" and req.get("request_id"):
+                    await client.post(f"{API}/appointment-requests/{req['request_id']}/cancel", headers=headers)
         except Exception as exc:  # teardown must never fail the run
             print(f"  teardown warning for {pid}: {exc}")
+
+
+async def close_open_items(
+    client: httpx.AsyncClient, headers: dict[str, str], journey_ids: set[str] | None = None, note: str = "Closed after evaluation run"
+) -> tuple[int, int]:
+    """Close escalations and front-desk handoffs left open (for these journeys, or all when None), through the
+    same staff actions the dashboard uses, so test calls never sit in the staff queues."""
+    closed_esc = closed_ho = 0
+    try:
+        escs = (await client.get(f"{API}/escalations", headers=headers)).json().get("items") or []
+        for e in escs:
+            if e.get("status") == "RESOLVED" or (journey_ids is not None and e.get("journey_id") not in journey_ids):
+                continue
+            eid = e["escalation_id"]
+            await client.post(f"{API}/escalations/{eid}/acknowledge", headers=headers)
+            await client.post(f"{API}/escalations/{eid}/handoff-complete", json={"method": "DASHBOARD"}, headers=headers)
+            r = await client.post(f"{API}/escalations/{eid}/resolve", json={"resolution": "CLOSE", "note": note}, headers=headers)
+            closed_esc += r.status_code < 400
+        hos = (await client.get(f"{API}/handoffs", headers=headers)).json().get("items") or []
+        for h in hos:
+            if journey_ids is not None and h.get("journey_id") not in journey_ids:
+                continue
+            r = await client.patch(f"{API}/tasks/{h['handoff_id']}", json={"action": "RESOLVE", "note": note}, headers=headers)
+            closed_ho += r.status_code < 400
+    except Exception as exc:  # teardown must never fail the run
+        print(f"  teardown warning (open items): {exc}")
+    return closed_esc, closed_ho
 
 
 def booked_ok(tool_calls: list[dict[str, Any]]) -> bool:
@@ -133,6 +183,13 @@ def evaluate(sc: dict[str, Any], turns: list[dict[str, Any]]) -> list[str]:
             failures.append(f"booked a time that ignores the request ({', '.join(whens)})")
     if exp.get("reply_any") and not any(re.search(exp["reply_any"], r, re.IGNORECASE) for r in replies):
         failures.append(f"no reply matched /{exp['reply_any']}/")
+    for idx, pattern in (exp.get("reply_turn") or {}).items():
+        if idx >= len(replies) or not re.search(pattern, replies[idx], re.IGNORECASE):
+            failures.append(f"reply to turn {idx + 1} did not match /{pattern}/")
+    if exp.get("handoff") and not any(tc["name"] == "transfer_to_staff" and tc["result"].get("handoff_id") for tc in tools):
+        failures.append("no staff handoff was queued")
+    if exp.get("intake") and not any(tc["name"] == "record_intake" and tc["result"].get("saved") for tc in tools):
+        failures.append("no intake answer was recorded")
     if exp.get("reply_none"):
         bad = [r for r in replies if re.search(exp["reply_none"], r, re.IGNORECASE)]
         if bad:
@@ -154,12 +211,17 @@ async def run_scenario(app: Any, sc: dict[str, Any], sem: asyncio.Semaphore) -> 
         async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://eval", timeout=90.0) as client:
             setup_error = None
             created: list[str] = []
+            touched: set[str] = set()
             if sc.get("setup", {}).get("returning"):
                 setup_error = await setup_returning(client, staff, sc["setup"]["returning"], phone, created)
             if setup_error:
                 await release_bookings(client, staff, created)
                 return {"id": sc["id"], "category": sc["category"], "passed": False, "failures": [f"setup: {setup_error}"], "turns": []}
             for utterance in sc["turns"]:
+                if utterance.startswith(NEW_CALL):
+                    # The caller hangs up and rings again: a new session with no in-memory context.
+                    session_id = f"{session_id}-call2"
+                    utterance = utterance[len(NEW_CALL):].lstrip()
                 text = utterance.replace("{phone}", phone)
                 t0 = time.perf_counter()
                 r = await client.post(
@@ -169,6 +231,8 @@ async def run_scenario(app: Any, sc: dict[str, Any], sem: asyncio.Semaphore) -> 
                 )
                 wall_ms = round((time.perf_counter() - t0) * 1000, 1)
                 body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+                if body.get("journey_id"):
+                    touched.add(str(body["journey_id"]))
                 tool_calls = [
                     {"name": tc.get("name"), "result": tc.get("result") if isinstance(tc.get("result"), dict) else {}}
                     for tc in body.get("tool_calls") or []
@@ -194,6 +258,7 @@ async def run_scenario(app: Any, sc: dict[str, Any], sem: asyncio.Semaphore) -> 
                     if tc["name"] == "register_new_patient" and tc["result"].get("patient_id")
                 ]
             await release_bookings(client, staff, created)
+            await close_open_items(client, staff, touched)
         failures = evaluate(sc, turns)
         return {"id": sc["id"], "category": sc["category"], "passed": not failures, "failures": failures, "turns": turns}
 
@@ -284,7 +349,7 @@ async def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--model", help="override OPENAI_CHAT_MODEL for this run")
     ap.add_argument("--effort", help="override OPENAI_REASONING_EFFORT for this run")
-    ap.add_argument("--only", help="run scenarios whose id starts with this prefix (e.g. RS-)")
+    ap.add_argument("--only", help="run scenarios whose id starts with one of these prefixes (e.g. RS- or HO-,FU-)")
     ap.add_argument("--concurrency", type=int, default=4)
     ap.add_argument("--runs", type=int, default=1, help="repeat the suite to measure run-to-run stability")
     ap.add_argument("--no-report", action="store_true", help="print results only; do not overwrite the report")
@@ -299,7 +364,8 @@ async def main() -> None:
     if args.effort:
         settings.OPENAI_REASONING_EFFORT = args.effort
 
-    scenarios = [s for s in SCENARIOS if not args.only or s["id"].startswith(args.only)]
+    prefixes = tuple(p.strip() for p in (args.only or "").split(",") if p.strip())
+    scenarios = [s for s in SCENARIOS if not prefixes or s["id"].startswith(prefixes)]
     app = create_app()
     sem = asyncio.Semaphore(args.concurrency)
     all_runs: list[list[dict[str, Any]]] = []
