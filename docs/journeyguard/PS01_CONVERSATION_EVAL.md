@@ -1,6 +1,6 @@
 # Conversation Evaluation Report
 
-- **Run at (UTC):** 2026-12-09T03:11:18+00:00
+- **Run at (UTC):** 2026-12-09T05:15:15+00:00
 - **Model:** `gpt-5-nano` (reasoning effort `minimal`), embeddings `text-embedding-3-small`
 - **Method:** 63 scripted multi-turn calls sent through `POST /api/jg/v1/voice/turn` with the live LLM, knowledge retrieval, JourneyGuard engine and mock hospital. Returning-patient scenarios create a fresh registered patient (and booking) first. Text turns: speech-to-text and text-to-speech latency is not included.
 - **Reproduce:** `PYTHONPATH=. .venv/Scripts/python.exe scripts/run_conversation_eval.py` (from `backend/`).
@@ -10,12 +10,12 @@
 | Metric | Result |
 | --- | --- |
 | Scenarios passed (last run) | **63 / 63 (100%)** |
-| Passed per run (3 runs) | 62/63, 63/63, 63/63 |
+| Passed per run (3 runs) | 63/63, 62/63, 63/63 |
 | Emergency escalation recall | **8 / 8** |
 | False escalations on non-emergency calls | **0 / 55** |
 | Replies exposing internal ids / placeholders | **0** scenarios |
-| Turn latency p50 / p95 (server, text in → text out) | **2692 ms / 5258 ms** |
-| LLM time per turn p50 / p95 | 2542 ms / 4870 ms |
+| Turn latency p50 / p95 (server, text in → text out) | **2682 ms / 5708 ms** |
+| LLM time per turn p50 / p95 | 2338 ms / 5316 ms |
 
 ## By category
 
@@ -39,7 +39,7 @@
 
 LLM replies vary between runs. Scenarios that failed in at least one run:
 
-- RB-05: failed 1 of 3 runs
+- AC-02: failed 1 of 3 runs
 
 ## Failure cases (last run)
 

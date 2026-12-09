@@ -9,7 +9,7 @@
 4. Creates the post-visit demo patient for Journey 4: a completed General Medicine visit with a CBC report
    (LAB-DEMO-4001) still pending at the lab; the console's "(Lab) Release the report" step releases it.
 
-Needs Postgres, Redis and the API on :8000 (as for the demo itself):
+Needs Postgres and Redis (the API server does not have to be running):
 
     PYTHONPATH=. .venv/Scripts/python.exe scripts/prepare_demo.py
 """
@@ -27,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.journeyguard.config import settings  # noqa: E402
 from app.journeyguard.deps.auth import issue_token  # noqa: E402
+from app.journeyguard.deps.services import serve_hospital_in_process  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.mock_hospital.seed import IST, ROLLING_SLOT_TIMES, _asyncpg_dsn  # noqa: E402
 from scripts.run_conversation_eval import API, close_open_items, release_bookings  # noqa: E402
@@ -89,7 +90,9 @@ async def main() -> None:
     print(f"Slots added for upcoming OPD days: {added}")
 
     staff = {"Authorization": f"Bearer {issue_token(sub='demo-prep', role='staff', identity_verified=True)}"}
-    async with httpx.AsyncClient(transport=ASGITransport(app=create_app()), base_url="http://demo", timeout=60) as c:
+    app = create_app()
+    serve_hospital_in_process(app)  # no API server needed
+    async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://demo", timeout=60) as c:
         await release_bookings(c, staff, demo_pids)
         print(f"Released bookings of {len(demo_pids)} earlier demo patient record(s)")
         esc, ho = await close_open_items(c, staff, None, note="Cleared before demo rehearsal")

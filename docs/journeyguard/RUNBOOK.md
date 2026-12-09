@@ -11,7 +11,7 @@
 2. Ensure database migrations and seed data are current:
    ```powershell
    Set-Location backend
-   .\.venv\Scripts\alembic.exe upgrade head   # includes jg_0003 (intake, call memory, front-desk handoffs)
+   .\.venv\Scripts\alembic.exe upgrade head   # jg_0003 intake/memory/handoffs, jg_0004 saved voice calls
    $env:PYTHONPATH = "."
    .\.venv\Scripts\python.exe -m app.mock_hospital.seed
    ```
@@ -31,8 +31,9 @@
    and handoffs still open from earlier runs, books the returning demo patient **Kabir Mehta (98123 45678)**
    into cardiology on the next OPD day, and creates the post-visit patient **Anita Desai (98111 22233)**:
    General Medicine visit completed, CBC report `LAB-DEMO-4001` still pending at the lab.
-   Run it **after the last API restart** and do not restart the API between rehearsal and recording: the
-   staff Live Calls panel is held in API memory (journeys, intake, memory and handoffs are in Postgres).
+   It runs the whole stack in one process, so the API server does not have to be up. Calls are saved to
+   Postgres after every turn: restarting the API keeps the staff Live Calls panel, and a call in progress
+   carries on (the caller stays verified).
 6. Smoke-check URLs before sharing the link:
    - Overview: `http://localhost:3000/journeyguard`
    - Voice Receptionist (Live Smallest AI + `gpt-5-nano`): `http://localhost:3000/journeyguard/voice`
@@ -129,7 +130,24 @@ Point out: the follow-up cannot be booked before the lab says the report is read
 
 ---
 
-## 4. Fallback Plan During Live Demo
+## 4. Optional: a real phone number (Twilio)
+
+The receptionist can answer a phone number as well as the browser console. Off unless configured.
+
+1. Expose the API publicly, e.g. `ngrok http 8000`, and note the `https://…` URL.
+2. In `backend/.env` set `TWILIO_AUTH_TOKEN` (Twilio console) and `TELEPHONY_PUBLIC_BASE_URL` (the ngrok URL),
+   then restart the API.
+3. In the Twilio console, set the number's **A call comes in** webhook to
+   `POST https://<public-url>/api/jg/v1/telephony/twilio/voice`.
+4. Call the number. The receptionist greets you; the caller-ID stands in for a spoken phone number, so a
+   registered caller only needs to say their name to be verified. The call appears on `/journeyguard/staff`.
+
+Requests without a valid Twilio signature are refused, and the media stream needs a short-lived token
+issued by that signed webhook.
+
+---
+
+## 5. Fallback Plan During Live Demo
 
 - **If LiveKit audio / room credentials are unavailable:** Keep Lab / `VOICE` or `SCRIPTED` channel active — `VoiceAgentBridge` + `LiveKitBridge` run identically over FastAPI WebSockets & HTTP webhooks without external SIP/cloud minutes.
 - **If a port conflict occurs on `3000` or `8000`:** Stop leftover dev processes or run `uvicorn app.main:app --port 8001` and update `NEXT_PUBLIC_API_BASE` accordingly.
@@ -141,7 +159,7 @@ Point out: the follow-up cannot be booked before the lab says the report is read
 
 ---
 
-## 5. Measured Rehearsal Verification (3 Consecutive Runs)
+## 6. Measured Rehearsal Verification (3 Consecutive Runs)
 
 Command: `.\.venv\Scripts\pytest.exe tests/e2e/test_phase9_demo_e2e.py -k e2e01 -v` (executes all 11 demo beats end-to-end with DB, G1–G4, and hash-chain verification):
 
