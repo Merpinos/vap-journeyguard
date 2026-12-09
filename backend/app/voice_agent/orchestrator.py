@@ -6,7 +6,7 @@ import json
 import re
 import time
 from collections.abc import AsyncIterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from uuid import uuid4
@@ -22,6 +22,7 @@ from app.voice_agent.knowledge_base import HospitalKnowledgeBase
 from app.voice_agent.safety import ClinicalSafetyCircuitBreaker
 from app.voice_agent.speech import SmallestSpeechClient, split_spoken_sentences
 from app.voice_agent.tools import VoiceAgentBridge, VoiceTemplateRenderer
+from app.journeyguard.services.timefmt import to_ist
 
 _DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
 _HINGLISH_MARKERS = frozenset({
@@ -496,6 +497,81 @@ def summarize_open_slots(slots: list[dict[str, Any]], pref: str, *, limit: int =
     }
 
 
+# Tool-result fields the model must not see: UTC timestamps (it read them out as "06:00 UTC"), the raw template
+# facts, and internal ids it has no use for (and could pass back as arguments).
+_MODEL_HIDDEN_KEYS = frozenset({
+    "voice", "starts_at", "opened_at", "updated_at", "closed_at", "ack_deadline_at", "next_retry_at", "ready_at",
+    "journey_id", "request_id", "cancelled_request_id", "task_id", "handoff_id", "escalation_id", "checkpoint_id",
+    "version", "delivered_template_id", "template_id",
+})
+
+
+def model_view(value: Any) -> Any:
+    """What the model is shown of a tool result: IST times only, no internal ids."""
+    if isinstance(value, dict):
+        out: dict[str, Any] = {}
+        for k, v in value.items():
+            if k == "starts_at" and v:
+                dt = to_ist(v)
+                if dt is not None:
+                    out["when_ist"] = dt.strftime("%a %d %b %Y, %I:%M %p IST")
+                continue
+            if k in _MODEL_HIDDEN_KEYS:
+                continue
+            out[k] = model_view(v)
+        return out
+    if isinstance(value, list):
+        return [model_view(v) for v in value]
+    return value
+
+
+_SPOKEN_TIME_RE = re.compile(
+    r"\b(\d{1,2})(?:[:.](\d{2}))?\s*(a\.?\s?m\.?|p\.?\s?m\.?)(?![a-z])|\b(\d{1,2}):(\d{2})\b", re.IGNORECASE
+)
+_APPOINTMENT_REF_RE = re.compile(r"\bAPT-[A-Z0-9]{4,}\b")
+_UTC_ASIDE_RE = re.compile(r"\s*\(?\b\d{1,2}[:.]\d{2}\s*(?:hrs\s*)?UTC\b\)?|\s*\(?\bUTC\b\)?", re.IGNORECASE)
+
+
+def spoken_times(text: str) -> list[set[int]]:
+    """Clock times in a reply, as minutes after midnight. A bare "2:30" may be morning or afternoon."""
+    out: list[set[int]] = []
+    for m in _SPOKEN_TIME_RE.finditer(text or ""):
+        if m.group(3):
+            h, mi = int(m.group(1)), int(m.group(2) or 0)
+            if h > 12 or mi > 59:
+                continue
+            h = h % 12 + (12 if m.group(3).lower().startswith("p") else 0)
+            out.append({h * 60 + mi})
+        else:
+            h, mi = int(m.group(4)), int(m.group(5))
+            if h > 23 or mi > 59:
+                continue
+            out.append({h * 60 + mi, (h + 12) * 60 + mi} if h < 12 else {h * 60 + mi})
+    return out
+
+
+def fact_problems(reply: str, sources: str) -> list[str]:
+    """Facts in a confirmation reply that the hospital system did not give: an appointment reference or a clock
+    time that appears in no tool result, knowledge source or caller utterance of this call, or a UTC time."""
+    problems: list[str] = []
+    known_refs = set(_APPOINTMENT_REF_RE.findall(sources))
+    for ref in _APPOINTMENT_REF_RE.findall(reply):
+        if ref not in known_refs:
+            problems.append(f"unknown reference {ref}")
+    known_times: set[int] = set().union(*spoken_times(sources)) if sources else set()
+    for options in spoken_times(reply):
+        if not options & known_times:
+            problems.append(f"time not from the hospital system ({sorted(options)[0] // 60:02d}:{sorted(options)[0] % 60:02d})")
+    if re.search(r"\bUTC\b", reply):
+        problems.append("UTC time")
+    return problems
+
+
+def strip_utc_asides(text: str) -> str:
+    """Callers hear IST only: drop "(06:00 UTC)" style asides the model sometimes adds."""
+    return _UTC_ASIDE_RE.sub("", text) if re.search(r"\bUTC\b", text or "") else text
+
+
 def scrub_internal_ids(text: str) -> str:
     """Patient and slot ids are internal: never read them out to a caller."""
     text = _PLACEHOLDER_RE.sub("the number you gave", text or "")
@@ -661,6 +737,38 @@ class ConversationState:
     jg_session_id: str | None = None
     language: str = "en"
     messages: list[dict[str, Any]] = field(default_factory=list)
+
+
+_STATE_NOT_SAVED = frozenset({"spoken_phone"})  # the caller's number is never written anywhere unredacted
+
+
+def state_snapshot(st: ConversationState) -> dict[str, Any]:
+    """What is saved after each turn so a call can carry on after an API restart."""
+    snap = {f.name: getattr(st, f.name) for f in fields(ConversationState) if f.name not in _STATE_NOT_SAVED}
+    snap["messages"] = list(st.messages[-20:])
+    return snap
+
+
+def state_from_snapshot(snap: dict[str, Any]) -> ConversationState | None:
+    names = {f.name for f in fields(ConversationState)} - _STATE_NOT_SAVED
+    data = {k: v for k, v in (snap or {}).items() if k in names}
+    if not data.get("session_id"):
+        return None
+    try:
+        return ConversationState(**data)
+    except TypeError:
+        return None
+
+
+# Spoken while a slow turn (tools + model) is still being worked out, so the caller is not left in silence.
+# Audio only: it is not part of the reply text, the transcript or the model's history.
+ACK_AFTER_S = 1.0
+ACK_TEXT = {
+    "en": "Let me check that.",
+    "hi": "एक पल, मैं देख रही हूँ।",
+    "hinglish": "Ek second, main check kar rahi hoon.",
+}
+TTS_PARALLEL = 2
 
 
 class VoiceReceptionistOrchestrator:
@@ -1124,7 +1232,8 @@ class VoiceReceptionistOrchestrator:
             return summarize_open_slots(r.json().get("slots", []), pref)
 
         if name == "book_appointment":
-            jid = str(args.get("journey_id") or st.journey_id or "")
+            # Always the caller's own journey: a journey id the model passes is never trusted.
+            jid = str(st.journey_id or "")
             if not jid:
                 jid, _ = await self._ensure_journey(api_client, headers, st)
                 jid = jid or ""
@@ -1878,7 +1987,7 @@ class VoiceReceptionistOrchestrator:
                     "role": "system",
                     "content": (
                         "A non-urgent handoff to the front desk has just been queued for this caller "
-                        f"({json.dumps(ho_res, default=str)[:400]}). {ho_res.get('say') or ''} "
+                        f"({json.dumps(model_view(ho_res), default=str)[:400]}). {ho_res.get('say') or ''} "
                         "Do not call transfer_to_staff again. If they also asked something simple, answer it briefly."
                     ),
                 })
@@ -2008,7 +2117,7 @@ class VoiceReceptionistOrchestrator:
                     llm_messages.append({
                         "role": "tool",
                         "tool_call_id": tc["id"],
-                        "content": json.dumps(result, default=str)[:4000],
+                        "content": json.dumps(model_view(result), default=str)[:4000],
                     })
 
                 # verify_caller / register_new_patient may have changed who the caller is mid-turn.
@@ -2020,6 +2129,10 @@ class VoiceReceptionistOrchestrator:
                 "repeat it. Please stay on the line."
                 if handoff_this_turn
                 else "Sorry, I could not complete that just now. Could you say it once more, or shall I connect you to the front desk?"
+            )
+
+            reply_text = self._check_confirmation_facts(
+                reply_text, st=st, transcript=transcript, tool_calls=tool_calls_log, kb_hits=kb_hits, lang=bridge_lang
             )
 
             if unverified_booking_in_turn and _FALSE_CONFIRM_RE.search(reply_text):
@@ -2081,16 +2194,111 @@ class VoiceReceptionistOrchestrator:
                 ],
             },
         }
-        await self._publish_live_call(payload, latencies)
+        await self._publish_live_call(payload, latencies, api_client=api_client, headers=headers, st=st)
         return payload
 
-    async def _publish_live_call(self, payload: dict[str, Any], latencies: dict[str, float]) -> None:
-        """Show this turn on the staff dashboard's Live Calls panel. Never affects the caller."""
+    def _check_confirmation_facts(
+        self,
+        reply: str,
+        *,
+        st: ConversationState,
+        transcript: str,
+        tool_calls: list[dict[str, Any]],
+        kb_hits: list[dict[str, Any]],
+        lang: str,
+    ) -> str:
+        """The model words a booking confirmation; the hospital system's facts decide it. If the reply names a time
+        or reference the system did not return (or a UTC time), the caller hears the system's own confirmation."""
+        reply = strip_utc_asides(reply)
+        confirmed: list[dict[str, Any]] = []
+        for tc in tool_calls:
+            if tc.get("name") not in ("book_appointment", "reschedule_appointment"):
+                continue
+            res = tc.get("result") or {}
+            b = res.get("new_booking", res) if isinstance(res, dict) else {}
+            if isinstance(b, dict) and b.get("verified") is True and (b.get("appointment") or {}).get("reference"):
+                confirmed.append(b)
+        if not confirmed:
+            return reply
+        sources = " ".join([
+            transcript,
+            json.dumps([model_view(tc.get("result")) for tc in tool_calls], default=str, ensure_ascii=False),
+            " ".join(str(h.get("content") or "") for h in kb_hits),
+            # Earlier turns of this call (the appointment being moved, times the caller asked for).
+            " ".join(str(m.get("content") or "") for m in st.messages[-12:] if m.get("role") in ("user", "assistant")),
+        ])
+        problems = fact_problems(reply, sources)
+        booking = confirmed[-1]
+        ref = str(booking["appointment"]["reference"])
+        if not problems:
+            if ref not in reply:
+                tail = f" आपका रेफ़रेंस नंबर {ref} है।" if lang == "hi" else f" Your reference is {ref}."
+                reply = reply.rstrip() + tail
+            return reply
+        logger.warning("confirmation reply replaced (%s): %s", "; ".join(problems), reply[:200])
+        spoken = str(booking.get("spoken_text") or "")
+        question = next(
+            (
+                q.strip()
+                for q in reversed(re.split(r"(?<=[.!?।])\s+", reply))
+                if q.strip().endswith("?") and not spoken_times(q) and not _APPOINTMENT_REF_RE.search(q)
+            ),
+            "",
+        )
+        return (spoken + (" " + question if question else "")).strip() or reply
+
+    async def _publish_live_call(
+        self,
+        payload: dict[str, Any],
+        latencies: dict[str, float],
+        *,
+        api_client: httpx.AsyncClient | None = None,
+        headers: dict[str, str] | None = None,
+        st: ConversationState | None = None,
+    ) -> None:
+        """Show this turn on the staff dashboard's Live Calls panel and save the call (transcript and conversation
+        state) to Postgres. Never affects the caller."""
         try:
             call = live_calls.record_turn(payload=payload, latencies=latencies)
+        except Exception:
+            logger.debug("live call board update failed", exc_info=True)
+            return
+        if api_client is not None and headers is not None and st is not None:
+            try:
+                r = await api_client.put(
+                    f"/api/jg/v1/voice/calls/{st.session_id}",
+                    json={"call": call, "state": state_snapshot(st)},
+                    headers=headers,
+                )
+                if r.status_code >= 400:
+                    logger.warning("call record not saved (%s): %s", r.status_code, r.text[:200])
+            except Exception:
+                logger.warning("call record not saved", exc_info=True)
+        try:
             await get_queue().publish_staff(LiveCallBoard.event(call))
         except Exception:
             logger.debug("live call publish failed", exc_info=True)
+
+    async def _restore_session(self, api_client: httpx.AsyncClient, token: str, session_id: str | None) -> None:
+        """A call this process does not know (the API restarted mid-call) continues from its saved state."""
+        if not session_id or session_id in self._sessions:
+            return
+        try:
+            r = await api_client.get(
+                f"/api/jg/v1/voice/calls/{session_id}", headers={"Authorization": f"Bearer {token}"}
+            )
+            if r.status_code != 200:
+                return
+            body = r.json()
+            st = state_from_snapshot(body.get("state") or {})
+            if st is None or st.session_id != session_id:
+                return
+            self._sessions[session_id] = st
+            if isinstance(body.get("call"), dict):
+                live_calls.hydrate(body["call"])
+            logger.info("voice session %s restored from Postgres", session_id)
+        except Exception:
+            logger.warning("voice session restore failed", exc_info=True)
 
     async def stream_turn_events(
         self,
@@ -2108,6 +2316,7 @@ class VoiceReceptionistOrchestrator:
     ) -> AsyncIterator[dict[str, Any]]:
         t_start = time.perf_counter()
         latencies: dict[str, float] = {}
+        await self._restore_session(api_client, token, session_id)
         st = self.get_or_create_state(
             session_id,
             patient_id=patient_id,
@@ -2142,41 +2351,91 @@ class VoiceReceptionistOrchestrator:
         }
         yield {"type": "state", "state": "thinking", "turn_id": turn_id}
 
-        payload = await self._compute_turn_reply(
-            transcript,
-            api_client=api_client,
-            token=token,
-            st=st,
-            language_hint=language_hint,
-            latencies=latencies,
+        speak = synthesize_audio and self.speech.is_configured
+        compute = asyncio.create_task(
+            self._compute_turn_reply(
+                transcript,
+                api_client=api_client,
+                token=token,
+                st=st,
+                language_hint=language_hint,
+                latencies=latencies,
+            )
         )
+        if speak:
+            ack_task = asyncio.create_task(self._ack_audio(detected_lang))
+            done, _ = await asyncio.wait({compute}, timeout=ACK_AFTER_S)
+            if not done and ack_task.done() and not ack_task.cancelled() and ack_task.exception() is None:
+                ack = ack_task.result()
+                if ack:
+                    latencies["first_audio_ms"] = round((time.perf_counter() - t_start) * 1000, 2)
+                    yield {
+                        "type": "tts.chunk",
+                        "turn_id": turn_id,
+                        "seq": -1,
+                        "total_chunks": 0,
+                        "text": ack[0],
+                        "audio_wav_b64": ack[1],
+                        "tts_ms": 0.0,
+                        "acknowledgement": True,
+                    }
+        payload = await compute
         yield {"type": "reply.text", "turn_id": turn_id, **payload}
 
-        if synthesize_audio and self.speech.is_configured and payload["reply_text"]:
+        if speak and payload["reply_text"]:
             yield {"type": "state", "state": "speaking", "turn_id": turn_id}
             sentences = split_spoken_sentences(payload["reply_text"])
             total_tts_ms = 0.0
-            for idx, sentence in enumerate(sentences):
-                try:
-                    wav_bytes, tts_ms = await self.speech.synthesize_wav(sentence)
+            # Sentences are synthesised in parallel (bounded) and sent in order: the first is spoken while the
+            # next ones are still being generated.
+            sem = asyncio.Semaphore(TTS_PARALLEL)
+
+            async def _synth(text: str) -> tuple[bytes, float]:
+                async with sem:
+                    return await self.speech.synthesize_wav(text)
+
+            tasks = [asyncio.create_task(_synth(sentence)) for sentence in sentences]
+            try:
+                for idx, (sentence, task) in enumerate(zip(sentences, tasks)):
+                    try:
+                        wav_bytes, tts_ms = await task
+                    except Exception:
+                        break
                     total_tts_ms += tts_ms
-                    b64_chunk = base64.b64encode(wav_bytes).decode("ascii")
+                    if idx == 0:
+                        latencies["first_answer_audio_ms"] = round((time.perf_counter() - t_start) * 1000, 2)
+                        latencies.setdefault("first_audio_ms", latencies["first_answer_audio_ms"])
                     yield {
                         "type": "tts.chunk",
                         "turn_id": turn_id,
                         "seq": idx,
                         "total_chunks": len(sentences),
                         "text": sentence,
-                        "audio_wav_b64": b64_chunk,
+                        "audio_wav_b64": base64.b64encode(wav_bytes).decode("ascii"),
                         "tts_ms": tts_ms,
                     }
-                except Exception:
-                    break
+            finally:
+                for task in tasks:
+                    if not task.done():
+                        task.cancel()
             if total_tts_ms > 0:
                 latencies["tts_ms"] = round(total_tts_ms, 2)
 
         latencies["total_ms"] = round((time.perf_counter() - t_start) * 1000, 2)
         yield {"type": "turn.complete", "turn_id": turn_id, "latencies_ms": latencies}
+
+    async def _ack_audio(self, language: str) -> tuple[str, str] | None:
+        """The short acknowledgement for this language, synthesised once and then reused."""
+        lang = language if language in ACK_TEXT else "en"
+        cache: dict[str, tuple[str, str]] = self.__dict__.setdefault("_ack_cache", {})
+        if lang in cache:
+            return cache[lang]
+        try:
+            wav, _ = await self.speech.synthesize_wav(ACK_TEXT[lang])
+        except Exception:
+            return None
+        cache[lang] = (ACK_TEXT[lang], base64.b64encode(wav).decode("ascii"))
+        return cache[lang]
 
     async def process_turn(
         self,
@@ -2193,6 +2452,7 @@ class VoiceReceptionistOrchestrator:
     ) -> dict[str, Any]:
         t_start = time.perf_counter()
         latencies: dict[str, float] = {}
+        await self._restore_session(api_client, token, session_id)
         st = self.get_or_create_state(
             session_id,
             patient_id=patient_id,

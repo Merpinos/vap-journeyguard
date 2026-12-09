@@ -171,6 +171,7 @@ async def cleanup_isolated_patient(pat_id: str, slot_id: str, report_id: str) ->
             await conn.execute("DELETE FROM journeyguard.appointment_requests WHERE journey_id = ANY($1::uuid[])", jids)
             await conn.execute("DELETE FROM journeyguard.journey_checkpoints WHERE journey_id = ANY($1::uuid[])", jids)
             await conn.execute("DELETE FROM journeyguard.journey_events WHERE journey_id = ANY($1::uuid[])", jids)
+            await conn.execute("DELETE FROM journeyguard.voice_calls WHERE journey_id = ANY($1::uuid[])", jids)
             await conn.execute("DELETE FROM journeyguard.call_sessions WHERE journey_id = ANY($1::uuid[])", jids)
             await conn.execute("DELETE FROM journeyguard.simulation_runs WHERE journey_id = ANY($1::uuid[])", jids)
             await conn.execute("DELETE FROM journeyguard.patient_journeys WHERE journey_id = ANY($1::uuid[])", jids)
