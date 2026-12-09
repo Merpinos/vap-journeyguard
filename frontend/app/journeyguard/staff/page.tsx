@@ -254,16 +254,16 @@ export default function HospitalStaffDashboardPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-[#0A2540]">Hospital Staff Dashboard</h1>
-          <p className="text-sm text-[#475467]">
+          <h1 className="text-2xl font-bold text-brand-900">Hospital Staff Dashboard</h1>
+          <p className="text-sm text-muted">
             Live AI receptionist calls, real-time escalations, active patient journeys, and manual recovery controls.
           </p>
         </div>
         <span
           className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold ${
             connected
-              ? "bg-[#ECFDF3] text-[#1B7F4B]"
-              : "bg-[#F2F4F7] text-[#475467]"
+              ? "bg-success-surface text-success"
+              : "bg-surface-2 text-muted"
           }`}
         >
           {connected ? "Staff Stream Connected" : "Auto-refresh 3s"}
@@ -273,7 +273,7 @@ export default function HospitalStaffDashboardPage() {
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-[#B42318]/30 bg-[#FEF2F2] p-4 text-sm text-[#B42318]"
+          className="rounded-xl border border-danger/30 bg-danger-surface p-4 text-sm text-danger"
         >
           {error}
         </div>

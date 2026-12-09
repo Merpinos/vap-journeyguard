@@ -42,14 +42,14 @@ export default function HomePage() {
 
   return (
     <main className="mx-auto max-w-5xl px-4 py-10 sm:px-6">
-      <div className="mb-8 rounded-2xl border border-[#D0D5DD] bg-gradient-to-r from-[#E3EFFA] to-[#F3F8FD] p-6 sm:p-8">
-        <p className="text-sm font-semibold uppercase tracking-wider text-[#123A6B]">
+      <div className="mb-8 rounded-2xl border border-line bg-card p-6 shadow-sm sm:p-8">
+        <p className="text-sm font-semibold uppercase tracking-wider text-brand-800">
           Team VAP
         </p>
-        <h1 className="mt-2 text-3xl font-bold tracking-tight text-[#0A2540]">
+        <h1 className="mt-2 text-3xl font-bold tracking-tight text-brand-900">
           VAP JourneyGuard Console
         </h1>
-        <p className="mt-2 max-w-2xl text-base text-[#475467]">
+        <p className="mt-2 max-w-2xl text-base text-muted">
           Reliability layer for the AI Hospital Receptionist: no false confirmations, no duplicate bookings, no silent loss, and deterministic emergency escalation.
         </p>
       </div>
@@ -61,23 +61,23 @@ export default function HomePage() {
             <Link
               key={c.href}
               href={c.href}
-              className="group flex flex-col justify-between rounded-xl border border-[#D0D5DD] bg-white p-5 shadow-xs transition hover:border-[#1D6FB8] focus-visible:outline-2 focus-visible:outline-[#1D6FB8]"
+              className="group flex flex-col justify-between rounded-xl border border-line bg-card p-5 shadow-xs transition hover:border-cobalt focus-visible:outline-2 focus-visible:outline-cobalt"
             >
               <div>
                 <div className="flex items-center justify-between">
-                  <span className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-[#E3EFFA] text-[#123A6B]">
+                  <span className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-brand-100 text-brand-800">
                     <Icon className="h-5 w-5" aria-hidden="true" />
                   </span>
-                  <span className="rounded-full bg-[#F3F8FD] px-2.5 py-0.5 text-xs font-semibold text-[#123A6B]">
+                  <span className="rounded-full bg-canvas px-2.5 py-0.5 text-xs font-semibold text-brand-800">
                     {c.badge}
                   </span>
                 </div>
-                <h2 className="mt-4 text-lg font-semibold text-[#0A2540] group-hover:text-[#1D6FB8]">
+                <h2 className="mt-4 text-lg font-semibold text-brand-900 group-hover:text-cobalt">
                   {c.title}
                 </h2>
-                <p className="mt-1.5 text-sm text-[#475467]">{c.desc}</p>
+                <p className="mt-1.5 text-sm text-muted">{c.desc}</p>
               </div>
-              <span className="mt-4 text-sm font-semibold text-[#1D6FB8]">Open screen →</span>
+              <span className="mt-4 text-sm font-semibold text-cobalt">Open screen →</span>
             </Link>
           );
         })}
