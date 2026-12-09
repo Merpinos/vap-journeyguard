@@ -1,10 +1,13 @@
-"""Get the database ready for the three demo journeys. Safe to run before every rehearsal.
+"""Get the database ready for the four demo journeys. Safe to run before every rehearsal.
 
 1. Adds the standard OPD slots (10:00, 11:30, 14:30, 16:00 IST) for the next few OPD days wherever a doctor
    has no slot at that time, so "tomorrow morning" requests have real availability on any demo date.
-2. Cancels bookings left by earlier rehearsals (demo patients only; seed patients are not touched).
+2. Cancels bookings left by earlier rehearsals (demo patients only; seed patients are not touched), and
+   closes escalations and front-desk handoffs still open from earlier runs (with a note, as staff would).
 3. Makes sure the returning demo patient exists and has one confirmed cardiology appointment on the next
    OPD day, which Journey 2 then reschedules.
+4. Creates the post-visit demo patient for Journey 4: a completed General Medicine visit with a CBC report
+   (LAB-DEMO-4001) still pending at the lab; the console's "(Lab) Release the report" step releases it.
 
 Needs Postgres, Redis and the API on :8000 (as for the demo itself):
 
@@ -26,12 +29,15 @@ from app.journeyguard.config import settings  # noqa: E402
 from app.journeyguard.deps.auth import issue_token  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.mock_hospital.seed import IST, ROLLING_SLOT_TIMES, _asyncpg_dsn  # noqa: E402
-from scripts.run_conversation_eval import API, release_bookings  # noqa: E402
+from scripts.run_conversation_eval import API, close_open_items, release_bookings  # noqa: E402
 
 RETURNING = {"full_name": "Kabir Mehta", "phone": "9812345678"}
+FOLLOW_UP = {"full_name": "Anita Desai", "phone": "9811122233"}
+FOLLOW_UP_REPORT = "LAB-DEMO-4001"  # must match DEMO_FOLLOW_UP_PATIENT in the voice console
 # Names used by the console's demo journeys (frontend/app/journeyguard/voice/page.tsx).
-DEMO_NAMES = ("Kabir Mehta", "Neha Gupta")
+DEMO_NAMES = ("Kabir Mehta", "Neha Gupta", "Anita Desai")
 CARDIOLOGY_DOCTOR = "DOC-200"
+GENERAL_MEDICINE_DOCTOR = "DOC-201"
 
 
 def next_opd_day(start: datetime, min_days: int) -> datetime:
@@ -86,6 +92,8 @@ async def main() -> None:
     async with httpx.AsyncClient(transport=ASGITransport(app=create_app()), base_url="http://demo", timeout=60) as c:
         await release_bookings(c, staff, demo_pids)
         print(f"Released bookings of {len(demo_pids)} earlier demo patient record(s)")
+        esc, ho = await close_open_items(c, staff, None, note="Cleared before demo rehearsal")
+        print(f"Closed {esc} open escalation(s) and {ho} front-desk handoff(s) left by earlier runs")
 
         # A fresh record each run: verification looks the caller up by phone and uses the newest match.
         reg = await c.post(f"{API}/patients/register", json={**RETURNING, "language": "en"}, headers=staff)
@@ -111,12 +119,52 @@ async def main() -> None:
         print(f"Returning patient {RETURNING['full_name']} ({RETURNING['phone']}): "
               f"cardiology with {morning[0]['doctor_name']}, {morning[0]['display_time_ist']}")
 
+        # Journey 4: the visit has happened and a CBC report is still at the lab.
+        reg = await c.post(f"{API}/patients/register", json={**FOLLOW_UP, "language": "en"}, headers=staff)
+        reg.raise_for_status()
+        fu_journey, fu_patient = reg.json()["journey_id"], reg.json()["patient_id"]
+        gm_slots = (
+            await c.get(f"{API}/slots", params={"doctor_id": GENERAL_MEDICINE_DOCTOR, "only_open": "true"}, headers=staff)
+        ).json()["slots"]
+        gm_slots = sorted((x for x in gm_slots if x["starts_at"] > now.isoformat()), key=lambda x: x["starts_at"])
+        if not gm_slots:
+            sys.exit("No open General Medicine slot for the post-visit demo patient.")
+        b = await c.post(
+            f"{API}/journeys/{fu_journey}/appointments",
+            json={"doctor_id": GENERAL_MEDICINE_DOCTOR, "slot_id": gm_slots[0]["slot_id"]},
+            headers=staff,
+        )
+        if b.status_code >= 400 or not b.json().get("verified"):
+            sys.exit(f"Could not book the post-visit demo patient ({b.status_code}): {b.text[:300]}")
+        conn = await asyncpg.connect(_asyncpg_dsn(settings.ADMIN_DATABASE_URL))
+        try:
+            await conn.execute(
+                "INSERT INTO mock_hospital.lab_reports (report_id, patient_id, test_name, status, ready_at) "
+                "VALUES ($1, $2, 'CBC', 'PENDING', NULL) "
+                "ON CONFLICT (report_id) DO UPDATE SET patient_id = EXCLUDED.patient_id, status = 'PENDING', ready_at = NULL",
+                FOLLOW_UP_REPORT,
+                fu_patient,
+            )
+        finally:
+            await conn.close()
+        v = await c.post(
+            f"{API}/journeys/{fu_journey}/visit-completed",
+            json={"report_id": FOLLOW_UP_REPORT, "test_name": "CBC"},
+            headers=staff,
+        )
+        if v.status_code >= 400:
+            sys.exit(f"Could not mark the demo visit completed ({v.status_code}): {v.text[:300]}")
+        print(f"Post-visit patient {FOLLOW_UP['full_name']} ({FOLLOW_UP['phone']}): visit with "
+              f"{gm_slots[0]['doctor_name']} completed, CBC report {FOLLOW_UP_REPORT} pending at the lab")
+
     move_to = next_opd_day(now, 3).strftime("%A")
     print(
         "\nReady. In /journeyguard/voice open 'Demo Shortcuts' and run:\n"
-        "  Journey 1  new patient Neha Gupta registers and books cardiology (next OPD day, morning)\n"
-        f"  Journey 2  Kabir Mehta verifies, moves the appointment to {move_to} afternoon, asks how to prepare\n"
+        "  Journey 1  new patient Neha Gupta registers, calls back (remembered), books cardiology, gives intake\n"
+        f"  Journey 2  Kabir Mehta verifies, moves the appointment to {move_to} afternoon, asks how to prepare,\n"
+        "             then asks for a person (front-desk handoff on /journeyguard/staff)\n"
         "  Journey 3  Hinglish routine request, then chest pain -> escalation on /journeyguard/staff\n"
+        "  Journey 4  Anita Desai: report not ready -> follow-up waits -> lab releases -> follow-up booked\n"
     )
 
 

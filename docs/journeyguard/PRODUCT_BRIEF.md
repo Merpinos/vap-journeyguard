@@ -20,10 +20,10 @@ flowchart LR
     Safety -->|"safe"| Orch["Orchestrator: identity gate + deterministic routing"]
     Orch <-->|"tool calls"| LLM["OpenAI gpt-5-nano (tool calling)"]
     Orch -->|"retrieve"| KB["Approved hospital knowledge (13 docs, text-embedding-3-small)"]
-    Orch -->|"verify / register / slots / book / reschedule / report / queue / escalate"| JG["JourneyGuard engine (18 states, G1-G4 guarantees)"]
-    JG -->|"idempotency key"| Hosp["Hospital gateway (mock hospital API)"]
-    JG --> PG[("PostgreSQL 16: journeys, hash-chained events, tasks")]
-    JG --> Worker["Arq worker: retries, reconciliation, sweeper"]
+    Orch -->|"verify / register / slots / book / reschedule / intake / report / follow-up / queue / handoff / escalate"| JG["JourneyGuard engine (18 states, G1-G4 guarantees)"]
+    JG -->|"idempotency key; live lab check"| Hosp["Hospital gateway (mock hospital API + lab)"]
+    JG --> PG[("PostgreSQL 16: journeys, hash-chained events, tasks, intake, call memory, handoffs")]
+    JG -->|"enqueue on failure"| Worker["Arq worker: retries, reconciliation, sweeper"]
     Orch --> Guard["Output guards: no unverified confirmation, no internal ids"]
     Guard --> TTS["Smallest AI Lightning TTS (sentence streaming)"]
     TTS --> Console
@@ -31,7 +31,8 @@ flowchart LR
     Esc --> Redis["Redis pub/sub jg:staff"]
     Board --> Redis
     Redis -->|"WS /ws/staff"| Staff["Staff dashboard: Live Calls, urgent banner, journeys, audit"]
-    Staff -->|"acknowledge / take over / resolve"| JG
+    JG -->|"handoff.requested"| Redis
+    Staff -->|"acknowledge / take over / resolve / close handoff"| JG
 ```
 
 ---
@@ -47,7 +48,9 @@ flowchart LR
 | **State Machine & Truth Ladder** | Deterministic PostgreSQL 16 + FastAPI | Sole authority for `APPOINTMENT_CONFIRMED`, 4-layer idempotency, Arq retry workers, and SHA-256 hash-chained `journey_events`. |
 | **Voice Synthesis (TTS)** | Smallest AI `lightning-v3.1` (`chinmayi`) | Speaks verified template outputs and bilingual guidance; supports immediate user barge-in. |
 | **Caller Identity Gate** | Deterministic (orchestrator + `/patients?phone=`) | Callers start unverified. Record-touching tools require phone **and** name to match, or a new registration; names must have been spoken by the caller; 3 failed attempts lock verification. A patient ID alone is never accepted. |
-| **Action Routing & Output Guards** | Deterministic (orchestrator) | Forces the verify / register / book / reschedule tool when the caller's words require it, refuses slots that ignore the requested day/time, and strips internal ids and redaction placeholders from every reply. |
+| **Action Routing & Output Guards** | Deterministic (orchestrator) | Forces the verify / register / book / reschedule / report-status / follow-up / intake tool when the caller's words require it, refuses slots that ignore the requested day/time, rejects replies that claim an action no write tool performed, and strips internal ids and redaction placeholders from every reply. |
+| **Front-desk Handoff** | Deterministic (orchestrator + `STAFF_CALLBACK` task) | An explicit request for a person is queued without the model (it cannot be refused or forgotten); frustration or confusion gets an offer first, then a handoff. The journey keeps running; staff close the handoff with a note. |
+| **Pre-visit Intake & Call Memory** | Deterministic storage, LLM extraction | The model extracts intake answers and the unfinished request; the tool stores an intake answer only if the caller actually said it, and memory is offered back only to the verified caller on a later call (14-day window). |
 | **Human Oversight** | Front-desk staff via `/journeyguard/staff` | Every call is visible live with transcript, actions and extracted details; emergencies and handoffs page the desk; staff acknowledge, take over, resume or close. |
 
 ---
