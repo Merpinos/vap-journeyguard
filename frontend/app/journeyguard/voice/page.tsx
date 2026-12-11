@@ -22,6 +22,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import { StatusChip } from "@/components/ui/StatusChip";
+import { ErrorState } from "@/components/ui/ErrorState";
 import { INTAKE_LABELS } from "@/components/staff/LiveCallsPanel";
 import { TruthBadge } from "@/components/ui/TruthBadge";
 import { VoiceWaveformBars, type WaveformMode } from "@/components/voice/VoiceWaveformBars";
@@ -724,12 +725,26 @@ export default function VoiceReceptionistPage() {
       </section>
 
       {error && (
-        <div
-          role="alert"
-          className="rounded-xl border border-danger/30 bg-danger-surface p-4 text-sm text-danger"
-        >
-          {error}
-        </div>
+        <ErrorState
+          title={
+            error.toLowerCase().includes("microphone") || error.toLowerCase().includes("permission")
+              ? "Microphone access needed"
+              : error.toLowerCase().includes("websocket") || error.toLowerCase().includes("connection")
+              ? "Live voice connection interrupted"
+              : "Voice receptionist could not complete this action"
+          }
+          message={
+            error.toLowerCase().includes("microphone") || error.toLowerCase().includes("permission")
+              ? "Please allow microphone access in your browser settings, or use the text/preset controls below."
+              : error.toLowerCase().includes("websocket") || error.toLowerCase().includes("connection")
+              ? "The live audio stream was interrupted. You can restart the call or continue using the preset controls."
+              : "We had trouble processing that voice request. No patient confirmation was recorded."
+          }
+          technicalDetails={error}
+          onRetry={() => setError(null)}
+          retryLabel="Dismiss"
+          showStatusLink={false}
+        />
       )}
 
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-12">

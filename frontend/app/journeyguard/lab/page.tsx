@@ -28,6 +28,7 @@ export default function FailureSimulationLabPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [showAdvancedFaults, setShowAdvancedFaults] = useState(false);
+  const [setupExpanded, setSetupExpanded] = useState(false);
 
   const journeysQuery = useQuery({
     queryKey: ["synthetic-journeys"],
@@ -283,38 +284,64 @@ export default function FailureSimulationLabPage() {
 
       {/* Guided Step-by-Step Workflow */}
       <div className="space-y-5">
-        {/* Steps 1–4: Setup & Run */}
+        {/* Steps 1–4: Setup & Run (compact summary strip when a run is active) */}
         <section aria-label="Simulation setup and execution" className="rounded-xl border border-line bg-card p-5">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-line-soft pb-3">
             <div>
               <span className="text-xs font-bold uppercase tracking-wide text-brand-800">
-                Steps 1 – 4 · Setup &amp; Run
+                {runId ? "Active Simulation" : "Steps 1 – 4 · Setup & Run"}
               </span>
               <h2 className="text-lg font-bold text-brand-900">
-                Choose a synthetic journey, select a failure scenario, and start
+                {runId
+                  ? `Running: ${selectedScenarioObj?.title || selectedScenario}`
+                  : "Choose a synthetic journey, select a failure scenario, and start"}
               </h2>
             </div>
-            {selectedScenarioObj && (
-              <span className="rounded-full bg-surface-2 px-3 py-1 text-xs font-semibold text-ink-2">
-                {selectedScenarioObj.title}
-              </span>
-            )}
+            <div className="flex items-center gap-2">
+              {selectedScenarioObj && (
+                <span className="rounded-full bg-surface-2 px-3 py-1 text-xs font-semibold text-ink-2">
+                  {selectedScenarioObj.title}
+                </span>
+              )}
+              {runId && (
+                <button
+                  type="button"
+                  onClick={() => setSetupExpanded((prev) => !prev)}
+                  aria-expanded={setupExpanded}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-line bg-surface-3 px-3 py-1.5 text-xs font-semibold text-ink hover:bg-surface-2"
+                >
+                  {setupExpanded ? (
+                    <>
+                      <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                      Collapse Setup
+                    </>
+                  ) : (
+                    <>
+                      <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                      Expand Setup
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
           </div>
 
-          <RunSetupBar
-            journeys={syntheticJourneys}
-            scenarios={scenarios}
-            selectedJourneyId={selectedJourneyId}
-            selectedScenario={selectedScenario}
-            hasActiveRun={Boolean(runId)}
-            busy={backendUnavailable || pendingControl !== null}
-            onSelectJourney={setSelectedJourneyId}
-            onSelectScenario={setSelectedScenario}
-            onStart={() => void handleStart()}
-            onAutoRun={() => void handleAutoRun()}
-            onAutoRunAll={() => void handleAutoRunAll()}
-            onRequestReset={() => setConfirmResetOpen(true)}
-          />
+          {(!runId || setupExpanded) && (
+            <RunSetupBar
+              journeys={syntheticJourneys}
+              scenarios={scenarios}
+              selectedJourneyId={selectedJourneyId}
+              selectedScenario={selectedScenario}
+              hasActiveRun={Boolean(runId)}
+              busy={backendUnavailable || pendingControl !== null}
+              onSelectJourney={setSelectedJourneyId}
+              onSelectScenario={setSelectedScenario}
+              onStart={() => void handleStart()}
+              onAutoRun={() => void handleAutoRun()}
+              onAutoRunAll={() => void handleAutoRunAll()}
+              onRequestReset={() => setConfirmResetOpen(true)}
+            />
+          )}
 
           {/* Step 3: Progressive Disclosure for Fault Injection & Recovery Controls */}
           <div className="mt-5 border-t border-line-soft pt-4">

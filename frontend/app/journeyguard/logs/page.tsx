@@ -5,6 +5,19 @@ import { ChevronDown, ChevronRight, Download, FileClock } from "lucide-react";
 import { jgApi } from "@/lib/api";
 import type { AuditEventItem, RecoveryLogItem } from "@/lib/types";
 
+const OUTCOME_LABELS: Record<string, string> = {
+  RECOVERED: "Recovered",
+  RESOLVED: "Resolved",
+  UNRESOLVED_HUMAN: "Needs Staff Review",
+  ESCALATED: "Escalated",
+  RETRY_SUCCEEDED: "Recovered on Retry",
+  RECONCILED: "Reconciled",
+};
+
+function formatOutcomeLabel(outcome: string): string {
+  return OUTCOME_LABELS[outcome] || outcome.replace(/_/g, " ");
+}
+
 export default function RecoveryLogsPage() {
   const [logs, setLogs] = useState<RecoveryLogItem[]>([]);
   const [failureType, setFailureType] = useState("");
@@ -246,15 +259,16 @@ export default function RecoveryLogsPage() {
                       <td className="px-4 py-3.5 text-ink">{row.recovery_action}</td>
                       <td className="px-4 py-3.5">
                         <span
+                          title={row.outcome}
                           className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                            row.outcome === "RECOVERED"
+                            row.outcome === "RECOVERED" || row.outcome === "RESOLVED"
                               ? "bg-success-surface text-success"
-                              : row.outcome === "UNRESOLVED_HUMAN"
+                              : row.outcome === "UNRESOLVED_HUMAN" || row.outcome === "ESCALATED"
                                 ? "bg-danger-surface text-danger"
                                 : "bg-warning-surface text-warning"
                           }`}
                         >
-                          {row.outcome}
+                          {formatOutcomeLabel(row.outcome)}
                         </span>
                       </td>
                       <td className="px-4 py-3.5 text-muted">
