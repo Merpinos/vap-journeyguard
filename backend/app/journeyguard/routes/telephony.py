@@ -132,6 +132,7 @@ class PhoneCall:
         caller = caller_digits(str(custom.get("caller") or ""))
         if caller:
             st.spoken_phone = caller  # caller-ID: the caller still gives their name to be verified
+            st.phone_verified = True  # the line's own number, not a number heard in speech
             st.callback_phone = "+91" + caller  # where the desk calls back after a handoff
         st.channel = "phone"
         live_calls.line_opened(self.session_id)

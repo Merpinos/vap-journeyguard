@@ -64,7 +64,7 @@ _NOT_A_PHONE_AFTER = frozenset({
     "am", "pm", "a", "p", "clock", "o'clock", "oclock", "baje", "बजे", "बजकर", "th", "st", "nd", "rd",
     "minute", "minutes", "min", "mins", "hour", "hours", "hrs", "day", "days", "week", "weeks", "month", "months",
     "year", "years", "rupees", "rs", "kg", "percent", "दिन", "साल", "मिनट", "घंटे", "रुपये",
-    "digit", "digits", "अंक",  # a count of digits ("the remaining 5 digits"), not digits of a number
+    "digit", "digits", "अंक", "अंकों", "डिजिट",  # a count of digits ("the remaining 5 digits"), not digits of a number
 })
 # Words right before a short run of digits that make it a time, a place or a slot.
 _NOT_A_PHONE_BEFORE = frozenset({
@@ -89,15 +89,60 @@ ASKED_FOR_NUMBER_RE = re.compile(
     r"|नंबर|नम्बर|अंक",
     re.IGNORECASE,
 )
-_YES_RE = re.compile(
-    r"^\W*(yes|yeah|yep|yup|ya|haan|haa|han|ha|ji|ji haan|correct|right|that'?s right|that is right|sahi|"
-    r"bilkul|ok|okay|confirm(ed)?|perfect|exactly|हाँ|हां|जी|जी हाँ|सही|बिल्कुल|ठीक)\b",
+# The end of a word, in English and in Hindi. Python's `\b` cannot be used after a Hindi word: the vowel signs and
+# nasal marks most words end with (the "ँ" of "हाँ", the "ी" of "सही", the "्" inside "बिल्कुल") are not word
+# characters to `re`, so "हाँ\b" never matches. That is why every Hindi "yes" to a read-back number was ignored and
+# the number thrown away. Devanagari punctuation (the danda "।") does end a word.
+_WORD_END = r"(?![\w\u0900-\u0963\u0971-\u097f])"
+_WORD_START = r"(?<![\w\u0900-\u0963\u0971-\u097f])"
+# Hesitations the speech-to-text writes before an answer ("अः हाँ", "uh yes").
+_LEAD = (
+    r"^\W*(?:(?:uh+|um+|umm+|hmm+|hm|ah+|aa+|er|erm|oh|अः|अ|आ|अं|उम्म?|हम्म?|ओह)" + _WORD_END + r"\W*)*"
+)
+_YES_WORDS = (
+    r"yes|yeah|yep|yup|ya|yah|haan+|haa|han|ha|ji|correct|right|sahi|bilkul|ok|okay|okk|confirm(?:ed)?|perfect|"
+    r"exactly|sure|theek|thik|"
+    r"हाँ|हां|हा|हाँजी|हांजी|जी|सही|बिल्कुल|बिलकुल|ठीक|यस|येस|ओके|ओक|करेक्ट|राइट|परफेक्ट|कन्फर्म"
+)
+_NO_WORDS = (
+    r"no|nope|nah|nahi|nahin|nai|na|wrong|incorrect|not\s+(?:right|correct)|galat|"
+    r"नहीं|नही|ना|गलत|ग़लत|नो|रॉन्ग"
+)
+_YES_RE = re.compile(_LEAD + r"(?:" + _YES_WORDS + r")" + _WORD_END, re.IGNORECASE)
+# "जी नहीं" / "ji nahi" is a polite no.
+_NO_RE = re.compile(_LEAD + r"(?:(?:जी|ji)\s+)?(?:" + _NO_WORDS + r")" + _WORD_END, re.IGNORECASE)
+# "It is right", said anywhere in the answer: "मेरा ये number सही है", "haan ji, bilkul sahi hai".
+_AFFIRMED_RE = re.compile(
+    _WORD_START + r"(?:सही|ठीक)\s+(?:है|हैं|था)" + _WORD_END
+    + r"|\b(?:sahi|theek|thik|correct|right)\s+(?:hai|he|h)\b"
+    + r"|\b(?:that'?s|that\s+is|it'?s|it\s+is|is)\s+(?:right|correct)\b",
     re.IGNORECASE,
 )
-_NO_RE = re.compile(
-    r"^\W*(no|nope|nah|wrong|incorrect|not (right|correct)|galat|nahi|nahin|na|नहीं|गलत|ग़लत|ना)\b",
+# A "no", or a correction, anywhere in the answer: a "yes" with one of these is not a clear yes.
+_HEDGE_RE = re.compile(
+    r"\b(?:no|not|nope|wrong|incorrect|galat|nahi|nahin|but|lekin|magar|except|change)\b"
+    + r"|" + _WORD_START + r"(?:नहीं|नही|गलत|ग़लत|लेकिन|मगर|बदल)",
     re.IGNORECASE,
 )
+# A read-back is said again at most this many times for an answer that is not a clear yes or no.
+_MAX_CONFIRM_REPEATS = 2
+
+
+def confirmation_answer(text: str) -> str | None:
+    """The caller's answer to "I heard 9 8 7 6 5, 4 3 2 1 0. Is that correct?": "yes", "no", "unclear" (a yes
+    together with a no or a correction), or None when they said something else. English, Hindi and Hinglish."""
+    said = text or ""
+    starts_yes = bool(_YES_RE.search(said))
+    starts_no = bool(_NO_RE.search(said))
+    affirmed = bool(_AFFIRMED_RE.search(said))
+    hedged = bool(_HEDGE_RE.search(said))
+    if starts_no:
+        return "unclear" if affirmed else "no"  # "नहीं नहीं, सही है" says both
+    if starts_yes or affirmed:
+        return "unclear" if hedged else "yes"
+    if hedged and len(said.split()) <= 6:
+        return "no"  # "ये मेरा नंबर नहीं है", "that's wrong"
+    return None
 
 
 @dataclass(frozen=True)
@@ -329,6 +374,7 @@ class PhoneCapture:
     chunks: int = 0  # how many utterances the buffer came from
     readback: bool = False  # heard in a way that needs confirming before it is used
     pending_confirm: str | None = None  # a complete number read back, waiting for the caller's "yes"
+    confirm_repeats: int = 0  # times the read-back was said again because the answer was not a clear yes or no
     status: str = "none"  # none | partial | pending_confirm | captured | invalid
     heard: list[str] = field(default_factory=list)  # what the caller said, for the audit trail of this call
 
@@ -338,13 +384,16 @@ class PhoneCapture:
         self.chunks = 0
         self.readback = False
         self.pending_confirm = None
+        self.confirm_repeats = 0
 
 
 @dataclass(frozen=True)
 class PhoneOutcome:
     """What one utterance did to the number being collected."""
 
-    kind: str  # none | waiting | partial | complete | confirm | confirmed | rejected | invalid | too_long
+    # none | waiting | partial | complete | confirm | confirmed | rejected | unconfirmed | invalid | too_long
+    # ("unconfirmed": the caller moved on without answering a read-back, so that number is not used)
+    kind: str
     digits: str = ""
     reason: str | None = None
 
@@ -376,22 +425,33 @@ def capture_phone(
     if runs:
         cap.heard = (cap.heard + [text])[-6:]
 
-    # A number read back to the caller: "yes" makes it theirs; "no" starts again; digits are a new attempt.
+    # A number read back to the caller. "Yes" makes it theirs, exactly as read back: a yes is never searched for a
+    # new number ("हाँ जी, एक दम सही" has no digits for us), and repeating the same number with the yes still
+    # confirms it. "No" starts again. Another number is a new attempt, read back in its turn.
     if cap.pending_confirm is not None:
         pending = cap.pending_confirm
-        if not runs:
-            if _YES_RE.search(text):
-                cap.reset()
-                cap.status = "captured"
-                return PhoneOutcome("confirmed", pending)
-            if _NO_RE.search(text):
+        answer = confirmation_answer(text)
+        said = "".join(r.digits for r in runs)
+        same_number = bool(runs) and pending in {said, *(_ten_digits(r.digits) for r in runs)}
+        stray = bool(runs) and len(said) <= 2  # "yes, that's the one": not a number
+        if answer == "yes" and (not runs or same_number or stray):
+            cap.reset()
+            cap.status = "captured"
+            return PhoneOutcome("confirmed", pending)
+        if not runs or (stray and answer is not None):
+            if answer == "no":
                 cap.reset()
                 cap.collecting = True
                 cap.status = "none"
                 return PhoneOutcome("rejected")
-            cap.pending_confirm = None  # they moved on without answering: do not use an unconfirmed number
+            words = [t for t in toks if t.text not in _FILLERS]
+            if (answer == "unclear" or len(words) <= 4) and cap.confirm_repeats < _MAX_CONFIRM_REPEATS:
+                # Not a clear yes or no ("sorry?", "हाँ, लेकिन..."): the number stays pending and is read again.
+                cap.confirm_repeats += 1
+                return PhoneOutcome("confirm", pending, "repeat")
+            cap.reset()  # they moved on without answering: an unconfirmed number is never used
             cap.status = "none"
-            return PhoneOutcome("none")
+            return PhoneOutcome("unconfirmed", pending)
         cap.reset()
         cap.collecting = True
 
@@ -467,6 +527,10 @@ def phone_prompt(outcome: PhoneOutcome, language: str = "en") -> str | None:
         rest = "the last digit" if left == 1 else f"the remaining {left} digits"
         return f"I have {len(digits)} digits so far: {read_back(digits)}. Please tell me {rest}."
     if outcome.kind == "confirm":
+        if outcome.reason == "repeat":
+            if hi:
+                return f"बस पक्का कर लूँ: क्या आपका नंबर {read_back(digits)} है? कृपया हाँ या नहीं बताइए।"
+            return f"Just to be sure: is your number {read_back(digits)}? Please say yes or no."
         if hi:
             return f"मैंने आपका नंबर {read_back(digits)} सुना। क्या यह सही है?"
         return f"I heard {read_back(digits)}. Is that correct?"
