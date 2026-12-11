@@ -710,7 +710,7 @@ export default function VoiceReceptionistPage() {
                 : "bg-warning-surface text-warning"
             }`}
           >
-            {status?.llm_configured ? "LLM Live (gpt-5-nano)" : "Fallback Mode"}
+            {status?.llm_configured ? `LLM Live (${status.llm_model || "OpenAI"})` : "Fallback Mode"}
           </span>
           {journeyCode && (
             <Link
