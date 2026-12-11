@@ -408,8 +408,11 @@ export interface LiveCall {
     recalled?: string;
     intake?: Record<string, string>;
   };
-  escalation: { reason: string; at: string; source: "safety_rule" | "agent" } | null;
+  escalation: { reason: string; at: string; source: "safety_rule" | "agent" | "staff" } | null;
   handoff?: { reason: string; summary: string; at: string; handoff_id: string } | null;
+  patient_id?: string | null;
+  ended_at?: string | null;
+  staff_actions?: Array<{ action: "takeover" | "transfer" | "escalate" | "end"; by: string; at: string }>;
   turn_count: number;
   turns: LiveCallTurn[];
   notifications: Array<{ channel: string; to: string; text: string; at: string; status: string }>;

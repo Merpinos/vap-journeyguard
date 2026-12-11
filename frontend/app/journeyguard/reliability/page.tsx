@@ -12,10 +12,10 @@ import {
   RefreshCw,
   ShieldAlert,
 } from "lucide-react";
-import { StatusChip } from "../../components/ui/StatusChip";
-import { useStaffStream } from "../../hooks/useStaffStream";
-import { jgApi } from "../../lib/api";
-import type { OverviewData } from "../../lib/types";
+import { StatusChip } from "@/components/ui/StatusChip";
+import { useStaffStream } from "@/hooks/useStaffStream";
+import { jgApi } from "@/lib/api";
+import type { OverviewData } from "@/lib/types";
 
 export default function JourneyGuardOverviewPage() {
   const [data, setData] = useState<OverviewData | null>(null);
