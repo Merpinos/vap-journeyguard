@@ -589,6 +589,7 @@
         break;
       case "call.ended":
         c.endReason = ev.reason || "ended";
+        c.endMessage = ev.message || "";
         break;
       case "call.rejected":
         c.rejected = ev.message || "All our lines are busy. Please try again in a few minutes.";
@@ -634,7 +635,8 @@
     if (c.endReason) {
       finish(c, c.endReason === "idle"
         ? "The call ended after a few quiet minutes."
-        : c.endReason === "time_limit" ? "The call reached its time limit." : "");
+        : c.endReason === "time_limit" ? "The call reached its time limit."
+        : c.endReason === "front_desk" ? c.endMessage : "");
       return;
     }
     if (e && e.code === 4401) {

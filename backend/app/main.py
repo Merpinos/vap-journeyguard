@@ -8,6 +8,7 @@ from sqlalchemy import text
 
 from app.journeyguard.config import settings
 from app.journeyguard.routes.appointments import router as appointments_router
+from app.journeyguard.routes.console import router as console_router
 from app.journeyguard.routes.dashboard import router as dashboard_router
 from app.journeyguard.routes.escalations import router as escalations_router
 from app.journeyguard.routes.front_desk import router as front_desk_router
@@ -99,6 +100,7 @@ def create_app() -> FastAPI:
         app.include_router(voice_router)
         app.include_router(webhooks_router)
         app.include_router(dashboard_router)
+        app.include_router(console_router)
         app.include_router(ws_router)
         app.include_router(telephony_router)
         app.include_router(web_call_router)

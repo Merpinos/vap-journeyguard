@@ -815,6 +815,23 @@ class ConversationState:
 _STATE_NOT_SAVED = frozenset({"spoken_phone", "callback_phone"})
 
 
+# What the caller hears when the front desk acts on their call from the console. The desk rings them back.
+STAFF_NOTICES: dict[str, dict[str, str]] = {
+    "en": {
+        "takeover": "A member of our front-desk team is taking over your call. They will call you back on your number in a moment.",
+        "transfer": "I have passed your call to our front desk. They will call you back on your number shortly.",
+        "escalate": "I have asked our nurse on duty to call you back right away. If this is an emergency, please call 108 now.",
+        "end": "Our front desk has ended this call. Thank you for calling Team VAP Hospital.",
+    },
+    "hi": {
+        "takeover": "हमारी फ्रंट डेस्क टीम का एक सदस्य आपकी कॉल संभाल रहा है। वे आपको थोड़ी देर में आपके नंबर पर वापस कॉल करेंगे।",
+        "transfer": "मैंने आपकी कॉल फ्रंट डेस्क को दे दी है। वे जल्द ही आपको आपके नंबर पर वापस कॉल करेंगे।",
+        "escalate": "मैंने ड्यूटी पर मौजूद नर्स से आपको तुरंत कॉल करने को कहा है। अगर यह आपातकाल है, तो कृपया अभी 108 पर कॉल करें।",
+        "end": "हमारी फ्रंट डेस्क ने यह कॉल समाप्त कर दी है। टीम वीएपी अस्पताल को कॉल करने के लिए धन्यवाद।",
+    },
+}
+
+
 def state_snapshot(st: ConversationState) -> dict[str, Any]:
     """What is saved after each turn so a call can carry on after an API restart."""
     snap = {f.name: getattr(st, f.name) for f in fields(ConversationState) if f.name not in _STATE_NOT_SAVED}
@@ -2436,6 +2453,79 @@ class VoiceReceptionistOrchestrator:
             await get_queue().publish_staff(LiveCallBoard.event(call))
         except Exception:
             logger.debug("live call publish failed", exc_info=True)
+
+    async def staff_control(
+        self, *, api_client: httpx.AsyncClient, token: str, session_id: str, action: str, staff: str
+    ) -> dict[str, Any]:
+        """The front desk acts on a call from the console. Transfer opens a callback request in the desk's
+        queue, escalate alerts the nurse on duty (a person decides what happens next; nothing here judges the
+        caller's health), take over and end stop the AI receptionist. On an open web line the caller is told
+        what happens next, in words and speech, and the line closes, since the desk cannot join a browser call:
+        the desk rings the caller back."""
+        st = self._sessions.get(session_id)
+        result: dict[str, Any] = {"action": action, "session_id": session_id}
+        escalation: str | None = None
+        handoff: dict[str, Any] | None = None
+        if action in ("transfer", "escalate"):
+            if st is None:
+                raise LookupError("This call is no longer held by the AI receptionist.")
+            bridge = VoiceAgentBridge(api_client, token, enabled=True, language="hi" if st.language == "hi" else "en")
+            if action == "transfer":
+                res = await self._execute_tool(
+                    "transfer_to_staff",
+                    {"reason": "AGENT_CANNOT_HELP", "summary": "The front desk took this call over from the AI receptionist."},
+                    api_client=api_client, token=token, bridge=bridge, st=st,
+                )
+                if res.get("error"):
+                    raise RuntimeError(str(res.get("message") or "The handoff could not be saved."))
+                handoff = {
+                    "reason": "AGENT_CANNOT_HELP",
+                    "summary": "Transferred to the front desk from the console.",
+                    "handoff_id": str(res.get("handoff_id") or ""),
+                }
+                result["handoff_id"] = handoff["handoff_id"]
+            else:
+                res = await self._execute_tool(
+                    "escalate_to_human_staff",
+                    {"concern_summary": "The front desk asked the nurse on duty to call this caller back.", "urgency": "URGENT"},
+                    api_client=api_client, token=token, bridge=bridge, st=st,
+                )
+                if res.get("error"):
+                    raise RuntimeError(str(res.get("message") or "The escalation could not be saved."))
+                escalation = "Escalated to the nurse on duty by the front desk"
+                result["escalation_id"] = res.get("escalation_id")
+        if action == "takeover" and st is not None and st.journey_id:
+            r = await api_client.post(
+                f"/api/jg/v1/journeys/{st.journey_id}/takeover",
+                json={"note": "Front desk took over this call from the AI receptionist."},
+                headers={"Authorization": f"Bearer {issue_token(sub=staff, role='staff', identity_verified=True)}"},
+            )
+            result["journey_takeover"] = r.status_code < 400
+
+        card = live_calls.note_staff_action(session_id, action=action, by=staff, escalation=escalation, handoff=handoff)
+        if card is not None:
+            try:
+                await get_queue().publish_staff(LiveCallBoard.event(card))
+            except Exception:
+                logger.debug("live call publish failed", exc_info=True)
+        hindi = st is not None and st.language == "hi"
+        message = STAFF_NOTICES["hi" if hindi else "en"][action]
+        audio_b64: str | None = None
+        if live_calls.is_open(session_id) and self.speech.is_configured:
+            try:
+                wav_bytes, _ = await self.speech.synthesize_wav(message)
+                audio_b64 = base64.b64encode(wav_bytes).decode("ascii")
+            except Exception:
+                audio_b64 = None
+        result["caller_told"] = live_calls.send_control(
+            session_id, {"action": action, "message": message, "audio_wav_b64": audio_b64}
+        )
+        result["message"] = message
+        if not result["caller_told"]:
+            # No open line here (a one-off turn, or a line on another server): the AI's part is over either way,
+            # so the call shows Ended now rather than when its quiet window runs out.
+            await self.end_call(api_client=api_client, token=token, session_id=session_id)
+        return result
 
     async def _restore_session(self, api_client: httpx.AsyncClient, token: str, session_id: str | None) -> None:
         """A call this process does not know (the API restarted mid-call) continues from its saved state."""

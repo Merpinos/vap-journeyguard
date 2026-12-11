@@ -20,7 +20,7 @@ from app.journeyguard.config import settings
 from app.journeyguard.deps.auth import Actor, decode_token, issue_token, require_roles
 from app.journeyguard.deps.services import get_uow_factory
 from app.journeyguard.routes.web_call import WEB_CALLER_ROLE, caller_view, lines as web_lines, web_call_session_id
-from app.journeyguard.schemas.errors import NotFound, Unauthenticated
+from app.journeyguard.schemas.errors import DependencyUnavailable, NotFound, Unauthenticated
 from app.journeyguard.services.phone_numbers import normalize_phone
 from app.journeyguard.uow import UnitOfWorkFactory
 from app.voice_agent.live_calls import live_calls
@@ -38,6 +38,7 @@ def get_orchestrator() -> VoiceReceptionistOrchestrator:
 
 # Front-desk roles: the console, the voice agent itself, and testers running the demo.
 CONSOLE_ROLES = frozenset({"voice_agent", "staff", "admin", "judge"})
+FRONT_DESK_CLOSE_DELAY_S = 12.0  # long enough for the caller to hear what happens next
 _WS_ROLES = CONSOLE_ROLES | {"patient", WEB_CALLER_ROLE}
 _LANGUAGES = ("en", "hi", "hinglish")
 _SAFE_ID = re.compile(r"[^A-Za-z0-9-]")
@@ -149,6 +150,33 @@ async def list_live_calls(
     except Exception:
         logger.warning("voice_calls read failed; serving in-memory calls", exc_info=True)
         return {"items": live_calls.list_calls()}
+
+
+class CallControlIn(BaseModel):
+    action: Literal["takeover", "transfer", "escalate", "end"]
+
+
+@router.post("/calls/{session_key}/control")
+async def control_live_call(
+    session_key: str,
+    body: CallControlIn,
+    request: Request,
+    actor: Actor = Depends(require_roles("staff", "admin")),
+) -> dict[str, Any]:
+    """Front-desk controls on an AI receptionist call: take over, transfer to the front desk (a callback request),
+    escalate to the nurse on duty, or end it. Transfer and escalate need the call to be held by this server."""
+    voice_token = issue_token(sub=f"voice-orch-{actor.sub}", role="voice_agent", identity_verified=True)
+    async with httpx.AsyncClient(
+        transport=ASGITransport(app=request.app), base_url="http://voice-internal", timeout=15.0
+    ) as internal_client:
+        try:
+            return await _ORCHESTRATOR.staff_control(
+                api_client=internal_client, token=voice_token, session_id=session_key, action=body.action, staff=actor.sub
+            )
+        except LookupError as exc:
+            raise NotFound(str(exc)) from exc
+        except RuntimeError as exc:
+            raise DependencyUnavailable(str(exc)) from exc
 
 
 @router.put("/calls/{session_key}")
@@ -332,6 +360,7 @@ async def voice_websocket(websocket: WebSocket) -> None:
     active_task: asyncio.Task[None] | None = None
     warm_task: asyncio.Task[Any] | None = None
     watchdog: asyncio.Task[None] | None = None
+    desk_task: asyncio.Task[None] | None = None
     send_lock = asyncio.Lock()
     closed = False
     started = last_heard = time.monotonic()
@@ -406,8 +435,29 @@ async def voice_websocket(websocket: WebSocket) -> None:
                 pass
             return
 
+    async def _follow_front_desk(controls: asyncio.Queue[dict[str, Any]]) -> None:
+        """The front desk took over, transferred, escalated or ended this call from the console: stop the AI,
+        tell the caller what happens next, then close the line (the desk rings them back)."""
+        instruction = await controls.get()
+        if active_task is not None and not active_task.done():
+            active_task.cancel()
+        message = str(instruction.get("message") or "")
+        await _safe_send({"type": "state", "state": "speaking", "turn_id": "front-desk"})
+        await _safe_send({"type": "reply.text", "turn_id": "front-desk", "session_id": session_id, "reply_text": message,
+                          "tool_calls": [], "grounded_sources": [], "safety_trigger": None})
+        if instruction.get("audio_wav_b64"):
+            await _safe_send({"type": "tts.chunk", "turn_id": "front-desk", "seq": 0, "total_chunks": 1, "text": message,
+                              "audio_wav_b64": instruction["audio_wav_b64"]})
+        await _safe_send({"type": "call.ended", "reason": "front_desk", "action": instruction.get("action"),
+                          "message": message})
+        await asyncio.sleep(FRONT_DESK_CLOSE_DELAY_S)  # time for the caller's page to play the message
+        try:
+            await websocket.close(code=1000)
+        except RuntimeError:
+            pass
+
     try:
-        live_calls.line_opened(session_id)
+        desk_task = asyncio.create_task(_follow_front_desk(live_calls.line_opened(session_id)))
         await _safe_send({"type": "ready", "session_id": session_id})
         warm_task = asyncio.create_task(_ORCHESTRATOR.speech.warm_up())
         if web_call:
@@ -512,7 +562,7 @@ async def voice_websocket(websocket: WebSocket) -> None:
     except (WebSocketDisconnect, RuntimeError):
         pass  # the caller hung up, or the call was ended by the watchdog
     finally:
-        for task in (active_task, warm_task, watchdog):
+        for task in (active_task, warm_task, watchdog, desk_task):
             if task is not None and not task.done():
                 task.cancel()
         if web_call:
