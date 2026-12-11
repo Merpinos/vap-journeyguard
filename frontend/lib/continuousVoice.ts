@@ -232,10 +232,17 @@ export class ChunkedAudioPlayer {
   }
 }
 
+/** Speech is sent in segments cut at this much silence; the server decides when the caller's turn is over. */
+export const VAD_END_SILENCE_MS = 1000;
+const FRAME_MS = 64; // 1024 samples at 16 kHz
+const END_SILENCE_FRAMES = Math.ceil(VAD_END_SILENCE_MS / FRAME_MS);
+
 export interface ContinuousVadCallbacks {
   onSpeechStart?: () => void;
   onBargeIn?: () => void;
   onUtteranceReady: (wavBase64: string) => void;
+  /** Speech started but was too short to send (a cough, a click): no segment is coming. */
+  onSpeechDiscarded?: () => void;
   onVolumeLevel?: (rmsNormalized: number) => void;
   onBars?: (bars: number[]) => void;
 }
@@ -372,8 +379,8 @@ export class ContinuousVadSession {
         this.silenceCount++;
       }
 
-      // Commit on ~700ms trailing silence (11 frames) OR 18s safety cap (~280 frames)
-      if (this.silenceCount >= 11 || this.activeFrames.length >= 280) {
+      // Commit on ~1 s trailing silence OR the 18 s safety cap (~280 frames)
+      if (this.silenceCount >= END_SILENCE_FRAMES || this.activeFrames.length >= 280) {
         const frames = this.activeFrames;
         const hadEnoughSpeech = this.speechFramesCount >= 5;
         this.capturing = false;
@@ -391,6 +398,8 @@ export class ContinuousVadSession {
           }
           const wavBuf = encodeWavPcm16(merged, this.ctx.sampleRate);
           this.callbacks.onUtteranceReady(arrayBufferToBase64(wavBuf));
+        } else {
+          this.callbacks.onSpeechDiscarded?.();
         }
       }
     };

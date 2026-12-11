@@ -26,7 +26,7 @@ import { INTAKE_LABELS } from "@/components/staff/LiveCallsPanel";
 import { TruthBadge } from "@/components/ui/TruthBadge";
 import { VoiceWaveformBars, type WaveformMode } from "@/components/voice/VoiceWaveformBars";
 import { ensureDemoToken, jgApi, WS_BASE } from "@/lib/api";
-import { ChunkedAudioPlayer, ContinuousVadSession } from "@/lib/continuousVoice";
+import { ChunkedAudioPlayer, ContinuousVadSession, VAD_END_SILENCE_MS } from "@/lib/continuousVoice";
 import type {
   HospitalSlotItem,
   PatientDbRecord,
@@ -433,12 +433,24 @@ export default function VoiceReceptionistPage() {
       const vad = new ContinuousVadSession({
         onVolumeLevel: (lvl) => setVolumeLevel(lvl),
         onBars: (bars) => setUserBars(bars),
-        onSpeechStart: () => setLiveState("user_speaking"),
+        onSpeechStart: () => {
+          setLiveState("user_speaking");
+          // Vaani holds a reply she has not started while the caller is still talking.
+          if (wsRef.current?.readyState === WebSocket.OPEN) {
+            wsRef.current.send(JSON.stringify({ type: "speech.start" }));
+          }
+        },
         onBargeIn: () => {
           playerRef.current?.stopAll();
           if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
             wsRef.current.send(JSON.stringify({ type: "interrupt" }));
           }
+        },
+        onSpeechDiscarded: () => {
+          if (wsRef.current?.readyState === WebSocket.OPEN) {
+            wsRef.current.send(JSON.stringify({ type: "speech.end" }));
+          }
+          setLiveState("listening");
         },
         onUtteranceReady: (wavB64) => {
           if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
@@ -449,6 +461,7 @@ export default function VoiceReceptionistPage() {
                 turn_id: `turn-${Date.now()}`,
                 audio_wav_b64: wavB64,
                 language_hint: languageHint,
+                end_silence_ms: VAD_END_SILENCE_MS,
               })
             );
           }

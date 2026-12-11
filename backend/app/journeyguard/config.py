@@ -39,6 +39,14 @@ class JGSettings(BaseSettings):
     SMALLEST_VOICE_ID: str = "chinmayi"
     SMALLEST_STT_LANGUAGE: str = "hi"
 
+    # When the caller has finished their turn (app/voice_agent/turn_taking.py). Seconds of silence after they stop
+    # speaking: a finished sentence; an unfinished one ("my number is...", "tomorrow at..."); part-way through a
+    # mobile number. A reply is still held if they carry on talking before Vaani speaks.
+    VOICE_TURN_COMPLETE_SILENCE_S: float = 1.6
+    VOICE_TURN_INCOMPLETE_SILENCE_S: float = 3.5
+    VOICE_TURN_PHONE_SILENCE_S: float = 5.0
+    VOICE_TURN_SEGMENT_WAIT_S: float = 20.0  # the caller started speaking: the longest wait for that speech
+
     # Phone line (Twilio Media Streams). Off unless both are set: TWILIO_AUTH_TOKEN checks Twilio's request
     # signatures; TELEPHONY_PUBLIC_BASE_URL is the public https URL Twilio reaches this API on (e.g. an ngrok URL).
     TWILIO_AUTH_TOKEN: str = ""

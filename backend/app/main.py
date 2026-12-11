@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -74,7 +75,21 @@ async def _check_dependencies() -> dict[str, bool]:
     return results
 
 
+def _voice_logs() -> None:
+    """Show the voice agent's own INFO logs (speech-to-text segments, turn-taking decisions, phone capture outcomes,
+    sessions restored) next to uvicorn's. They carry no phone numbers or caller words: see each log call."""
+    voice = logging.getLogger("app.voice_agent")
+    if voice.level == logging.NOTSET:
+        voice.setLevel(logging.INFO)
+    if not logging.getLogger().handlers and not voice.handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(levelname)s:     %(name)s %(message)s"))
+        voice.addHandler(handler)
+        voice.propagate = False
+
+
 def create_app() -> FastAPI:
+    _voice_logs()
     app = FastAPI(title="VAP JourneyGuard API", version="1.0.0", lifespan=_lifespan)
     app.add_middleware(
         CORSMiddleware,

@@ -3,6 +3,7 @@ import base64
 import json
 import re
 import time
+from collections.abc import AsyncIterator
 from typing import Any, Literal
 from uuid import uuid4
 
@@ -25,6 +26,7 @@ from app.journeyguard.services.phone_numbers import normalize_phone
 from app.journeyguard.uow import UnitOfWorkFactory
 from app.voice_agent.live_calls import live_calls
 from app.voice_agent.orchestrator import VoiceReceptionistOrchestrator
+from app.voice_agent.turn_taking import TurnPolicy, TurnRequest, TurnTaker
 
 router = APIRouter(prefix="/api/jg/v1/voice", tags=["voice"])
 logger = logging.getLogger(__name__)
@@ -305,8 +307,11 @@ async def voice_websocket(websocket: WebSocket) -> None:
     First frame: {"token": "...", "patient_id"?: "...", "journey_id"?: "...", "session_id"?: "...", "language_hint"?: "hinglish",
                   "greet"?: true, "callback_phone"?: "+919812345678"}
     Subsequent frames:
-      - {"type": "audio_utterance", "audio_wav_b64": "...", "turn_id"?: "...", "language_hint"?: "..."}
-      - {"type": "text_utterance", "utterance": "...", "turn_id"?: "...", "language_hint"?: "..."}
+      - {"type": "audio_utterance", "audio_wav_b64": "...", "turn_id"?: "...", "language_hint"?: "...",
+         "end_silence_ms"?: 1000}   one segment of speech, cut at a short silence (see turn_taking.TurnTaker)
+      - {"type": "text_utterance", "utterance": "...", "turn_id"?: "...", "language_hint"?: "..."}   typed: a whole turn
+      - {"type": "speech.start"}   the caller started speaking (a segment is coming)
+      - {"type": "speech.end"}     what started was too short to send: no segment is coming
       - {"type": "interrupt"}
       - {"type": "ping"}
       - {"type": "hangup"}
@@ -357,7 +362,6 @@ async def voice_websocket(websocket: WebSocket) -> None:
         identity_verified=True,
     )
 
-    active_task: asyncio.Task[None] | None = None
     warm_task: asyncio.Task[Any] | None = None
     watchdog: asyncio.Task[None] | None = None
     desk_task: asyncio.Task[None] | None = None
@@ -379,49 +383,61 @@ async def voice_websocket(websocket: WebSocket) -> None:
         except (WebSocketDisconnect, RuntimeError):
             closed = True  # the caller has gone; the turn finishes quietly
 
-    async def _run_turn(msg: dict[str, Any]) -> None:
-        turn_id = str(msg.get("turn_id") or uuid4().hex[:8])
+    async def _turn_events(req: TurnRequest) -> AsyncIterator[dict[str, Any]]:
+        """One finished turn (possibly several segments of speech) through the receptionist."""
         nonlocal journey_id, patient_id
-        try:
-            async with httpx.AsyncClient(
-                transport=ASGITransport(app=websocket.app),
-                base_url="http://voice-ws-internal",
-                timeout=25.0,
-            ) as internal_client:
-                async for ev in _ORCHESTRATOR.stream_turn_events(
-                    api_client=internal_client,
-                    token=voice_token,
-                    turn_id=turn_id,
-                    utterance=msg.get("utterance"),
-                    audio_wav_b64=msg.get("audio_wav_b64"),
-                    patient_id=(msg.get("patient_id") if console else None) or patient_id,
-                    journey_id=(msg.get("journey_id") if console else None) or journey_id,
-                    session_id=session_id,
-                    language_hint=_language(msg.get("language_hint"), language_hint),
-                    synthesize_audio=bool(msg.get("synthesize_audio", synthesize_audio)) if console else synthesize_audio,
-                    callback_phone=callback_phone,
-                    channel="web" if web_call else None,
-                ):
-                    if ev.get("journey_id"):
-                        journey_id = str(ev["journey_id"])
-                    if ev.get("patient_id"):
-                        patient_id = str(ev["patient_id"])
-                    await _safe_send(ev)
-        except asyncio.CancelledError:
-            await _safe_send({"type": "interrupted", "turn_id": turn_id})
-            raise
-        except Exception as exc:
-            logger.warning("voice turn failed", exc_info=True)
-            await _safe_send({"type": "error", "turn_id": turn_id, "message": str(exc)})
-        finally:
-            await _safe_send({"type": "state", "state": "listening"})
+        async with httpx.AsyncClient(
+            transport=ASGITransport(app=websocket.app),
+            base_url="http://voice-ws-internal",
+            timeout=25.0,
+        ) as internal_client:
+            async for ev in _ORCHESTRATOR.stream_turn_events(
+                api_client=internal_client,
+                token=voice_token,
+                turn_id=req.turn_id,
+                utterance=req.utterance,
+                patient_id=patient_id,
+                journey_id=journey_id,
+                session_id=session_id,
+                language_hint=_language(req.language_hint, language_hint),
+                synthesize_audio=synthesize_audio,
+                callback_phone=callback_phone,
+                channel="web" if web_call else None,
+                announce_transcript=False,
+                replaces_unfinished=req.replaces_unfinished,
+                stt_ms=req.stt_ms,
+                utterance_parts=req.parts,
+            ):
+                if ev.get("journey_id"):
+                    journey_id = str(ev["journey_id"])
+                if ev.get("patient_id"):
+                    patient_id = str(ev["patient_id"])
+                yield ev
+
+    async def _announce(turn_id: str, heard: str, lang: str | None) -> None:
+        shown = _ORCHESTRATOR.caller_words(session_id, heard, _language(lang, language_hint))
+        await _safe_send({"type": "stt.final", "turn_id": turn_id, "session_id": session_id, **shown})
+
+    async def _transcribe(audio_b64: str, lang: str | None) -> Any:
+        return await _ORCHESTRATOR.transcribe_segment(audio_b64, _language(lang, language_hint))
+
+    turns = TurnTaker(
+        transcribe=_transcribe,
+        run_turn=_turn_events,
+        send=_safe_send,
+        announce=_announce,
+        context=lambda: _ORCHESTRATOR.turn_context(session_id),
+        can_replace=lambda turn_id: _ORCHESTRATOR.can_replace(session_id, turn_id),
+        policy=TurnPolicy.from_settings(),
+        label=session_id,
+    )
 
     async def _watch_web_call() -> None:
         """End a web call that runs too long or has been quiet for a while (each call costs speech and model time)."""
         while True:
             await asyncio.sleep(WATCHDOG_TICK_S)
             now = time.monotonic()
-            turn_running = active_task is not None and not active_task.done()
+            turn_running = turns.busy
             if now - started >= settings.WEB_CALL_MAX_MINUTES * 60:
                 reason = "time_limit"
             elif not turn_running and now - last_heard >= settings.WEB_CALL_IDLE_MINUTES * 60:
@@ -439,8 +455,7 @@ async def voice_websocket(websocket: WebSocket) -> None:
         """The front desk took over, transferred, escalated or ended this call from the console: stop the AI,
         tell the caller what happens next, then close the line (the desk rings them back)."""
         instruction = await controls.get()
-        if active_task is not None and not active_task.done():
-            active_task.cancel()
+        await turns.stop()
         message = str(instruction.get("message") or "")
         await _safe_send({"type": "state", "state": "speaking", "turn_id": "front-desk"})
         await _safe_send({"type": "reply.text", "turn_id": "front-desk", "session_id": session_id, "reply_text": message,
@@ -494,6 +509,7 @@ async def voice_websocket(websocket: WebSocket) -> None:
                     "tts_ms": greeting.get("tts_ms", 0.0),
                 })
         await _safe_send({"type": "state", "state": "listening"})
+        turns.start()
 
         while True:
             raw = await websocket.receive_text()
@@ -508,20 +524,15 @@ async def voice_websocket(websocket: WebSocket) -> None:
             if mtype == "ping":
                 await _safe_send({"type": "pong"})
             elif mtype == "hangup":
-                if active_task and not active_task.done():
-                    active_task.cancel()
+                await turns.stop()
                 await websocket.close(code=1000)
                 break
             elif mtype == "interrupt":
-                if active_task and not active_task.done():
-                    active_task.cancel()
-                    try:
-                        await active_task
-                    except asyncio.CancelledError:
-                        pass
-                else:
-                    await _safe_send({"type": "interrupted"})
-                    await _safe_send({"type": "state", "state": "listening"})
+                await turns.interrupt()
+            elif mtype == "speech.start":
+                turns.speech_started()
+            elif mtype == "speech.end":
+                turns.speech_dropped()
             elif mtype == "callback_phone":
                 number = normalize_phone(msg.get("phone"))
                 saved: dict[str, Any] = {"saved": False, "handoff_updated": False}
@@ -550,19 +561,33 @@ async def voice_websocket(websocket: WebSocket) -> None:
                         await _safe_send({"type": "turn.ignored", "turn_id": msg.get("turn_id"), "reason": "too_long"})
                         continue
                     last_heard = time.monotonic()
-                if active_task and not active_task.done():
-                    active_task.cancel()
-                    try:
-                        await active_task
-                    except asyncio.CancelledError:
-                        pass
                 if msg.get("language_hint"):
                     language_hint = _language(msg["language_hint"], language_hint)
-                active_task = asyncio.create_task(_run_turn(msg))
+                if console:
+                    patient_id = str(msg["patient_id"]) if msg.get("patient_id") else patient_id
+                    journey_id = str(msg["journey_id"]) if msg.get("journey_id") else journey_id
+                    if "synthesize_audio" in msg:
+                        synthesize_audio = bool(msg["synthesize_audio"])
+                turn_id = str(msg.get("turn_id") or uuid4().hex[:8])
+                if mtype == "text_utterance":
+                    turns.segment(turn_id=turn_id, text=str(msg.get("utterance") or ""),
+                                  language_hint=msg.get("language_hint"), typed=True)
+                else:
+                    end_ms = msg.get("end_silence_ms")
+                    turns.segment(
+                        turn_id=turn_id,
+                        audio_b64=str(msg.get("audio_wav_b64") or ""),
+                        language_hint=msg.get("language_hint"),
+                        end_silence_s=float(end_ms) / 1000 if isinstance(end_ms, (int, float)) and 0 < end_ms < 5000 else None,
+                    )
     except (WebSocketDisconnect, RuntimeError):
         pass  # the caller hung up, or the call was ended by the watchdog
     finally:
-        for task in (active_task, warm_task, watchdog, desk_task):
+        try:
+            await turns.stop()
+        except Exception:
+            logger.debug("turn taker stop failed", exc_info=True)
+        for task in (warm_task, watchdog, desk_task):
             if task is not None and not task.done():
                 task.cancel()
         if web_call:

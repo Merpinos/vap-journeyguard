@@ -250,7 +250,8 @@ class LiveCallBoard:
         call["turns"].append({
             "at": now.isoformat(),
             "caller": redact_text(str(payload.get("transcript") or "")),
-            "reply": str(payload.get("reply_text") or ""),
+            # A read-back of the caller's number is spoken to them but never shown on the board or saved.
+            "reply": str(payload.get("reply_text_private") or payload.get("reply_text") or ""),
             "tools": [{"name": tc.get("name"), "outcome": _outcome(str(tc.get("name")), tc.get("result") or {})} for tc in tools],
             "sources": [s.get("doc_id") for s in payload.get("grounded_sources") or [] if isinstance(s, dict)],
             "safety": (safety or {}).get("category"),
