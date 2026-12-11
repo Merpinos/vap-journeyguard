@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { PassportView } from "../../../components/passport/PassportView";
+import { ErrorState } from "../../../components/ui/ErrorState";
+import { CardSkeleton } from "../../../components/ui/Skeleton";
 import { useJourneyStream } from "../../../hooks/useJourneyStream";
 import { jgApi } from "../../../lib/api";
 import type { SupportedLang } from "../../../lib/i18n";
@@ -51,10 +53,9 @@ export default function PatientPassportPage() {
 
   if (loading && !passport) {
     return (
-      <main className="mx-auto max-w-4xl p-6">
-        <div className="rounded-xl border border-line bg-card p-8 text-center text-muted">
-          Loading your care passport...
-        </div>
+      <main className="mx-auto max-w-4xl p-6 space-y-4">
+        <CardSkeleton lines={2} />
+        <CardSkeleton lines={4} />
       </main>
     );
   }
@@ -62,10 +63,12 @@ export default function PatientPassportPage() {
   if (error && !passport) {
     return (
       <main className="mx-auto max-w-4xl p-6">
-        <div role="alert" className="rounded-xl border border-danger/30 bg-danger-surface p-6 text-danger">
-          <h1 className="text-lg font-bold">Passport unavailable</h1>
-          <p className="mt-1 text-sm">{error}</p>
-        </div>
+        <ErrorState
+          title="Unable to connect to JourneyGuard"
+          message="We're having trouble loading your care passport. Your appointment information has not been changed."
+          technicalDetails={error}
+          onRetry={() => void loadPassport(staffMode ? "staff" : "patient")}
+        />
       </main>
     );
   }

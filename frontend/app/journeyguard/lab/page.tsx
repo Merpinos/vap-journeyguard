@@ -2,6 +2,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { ChevronDown, ChevronUp, FlaskConical, Play, RotateCcw, ShieldAlert } from "lucide-react";
 import { AssertionList } from "@/components/lab/AssertionList";
 import { DbVerificationPanel } from "@/components/lab/DbVerificationPanel";
 import { FaultControlPanel } from "@/components/lab/FaultControlPanel";
@@ -10,6 +11,7 @@ import { RecoveryStatusCard } from "@/components/lab/RecoveryStatusCard";
 import { ResultBanner } from "@/components/lab/ResultBanner";
 import { RunSetupBar } from "@/components/lab/RunSetupBar";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { ErrorState } from "@/components/ui/ErrorState";
 import { useDbSnapshot } from "@/hooks/useDbSnapshot";
 import { useJourneyStream } from "@/hooks/useJourneyStream";
 import { useRun } from "@/hooks/useRun";
@@ -25,7 +27,7 @@ export default function FailureSimulationLabPage() {
   const [pendingControl, setPendingControl] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
-  const [mobileTab, setMobileTab] = useState<"Controls" | "Timeline" | "Database" | "Result">("Controls");
+  const [showAdvancedFaults, setShowAdvancedFaults] = useState(false);
 
   const journeysQuery = useQuery({
     queryKey: ["synthetic-journeys"],
@@ -61,7 +63,6 @@ export default function FailureSimulationLabPage() {
   useJourneyStream(
     runQuery.data?.journey_id || null,
     (ev) => {
-      // React Query already polls the run + snapshot every 2.5s; only react to real pushed events.
       if (ev.type === "poll.tick") return;
       if (runId) refreshRun();
     },
@@ -119,15 +120,15 @@ export default function FailureSimulationLabPage() {
     }
   };
 
-  const handleInjectFault = async (faultType: string, params: Record<string, unknown> = {}) => {
+  const handleInjectFault = async (faultType: string) => {
     if (!runId) return;
     setErrorMsg(null);
     setPendingControl(faultType);
     try {
-      await jgApi.injectFault(runId, faultType, params);
+      await jgApi.injectFault(runId, faultType, { enabled: true });
       refreshRun();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Failed to inject fault");
+      setErrorMsg(err instanceof Error ? err.message : `Failed to inject ${faultType}`);
     } finally {
       setPendingControl(null);
     }
@@ -141,7 +142,7 @@ export default function FailureSimulationLabPage() {
       await jgApi.runAction(runId, action, payload);
       refreshRun();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Action failed");
+      setErrorMsg(err instanceof Error ? err.message : `Action ${action} failed`);
     } finally {
       setPendingControl(null);
     }
@@ -153,9 +154,9 @@ export default function FailureSimulationLabPage() {
     setErrorMsg(null);
     setPendingControl("reset");
     try {
-      const res = await jgApi.resetRun(runId);
+      await jgApi.resetRun(runId);
       setRunId(null);
-      setSelectedJourneyId(res.new_journey_id);
+      setBatchRuns([]);
       await queryClient.invalidateQueries({ queryKey: ["synthetic-journeys"] });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to reset scenario");
@@ -165,45 +166,82 @@ export default function FailureSimulationLabPage() {
   };
 
   const backendUnavailable = journeysQuery.isError || scenariosQuery.isError;
-  const activeError =
-    errorMsg ||
-    (backendUnavailable ? "Backend unreachable. Controls are disabled until connection recovers." : null);
-
   const assertions = runQuery.data?.assertions || [];
   const hasActivity = Boolean(
-    snapshotQuery.data &&
-      ((snapshotQuery.data.events?.length ?? 0) > 0 ||
-        (snapshotQuery.data.requests?.length ?? 0) > 0 ||
-        (snapshotQuery.data.escalations?.length ?? 0) > 0 ||
-        (snapshotQuery.data.recovery_logs?.length ?? 0) > 0 ||
-        (snapshotQuery.data.tasks?.length ?? 0) > 0 ||
-        (runQuery.data?.faults_active?.length ?? 0) > 0)
+    runId &&
+      (runQuery.data?.faults_active.length ||
+        (snapshotQuery.data?.events?.length || 0) > 0)
   );
+  const selectedScenarioObj = scenarios.find((s) => s.code === selectedScenario);
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-6">
+      {/* Page Header */}
+      <section className="flex flex-col justify-between gap-4 rounded-xl border border-line bg-card p-5 sm:flex-row sm:items-center">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-brand-900">
-            Failure Simulation Lab
-          </h1>
-          <p className="text-sm text-muted">
-            Break the happy path on synthetic journeys and verify deterministic recovery in PostgreSQL.
+          <div className="flex items-center gap-2">
+            <FlaskConical className="h-5 w-5 text-action" aria-hidden="true" />
+            <h1 className="text-2xl font-bold text-brand-900">Failure Simulation Lab</h1>
+          </div>
+          <p className="mt-1 text-sm text-muted">
+            Follow the guided steps below to test how JourneyGuard handles system failures, verifies database state, and recovers safely.
           </p>
         </div>
-      </div>
+        {runId && (
+          <button
+            type="button"
+            onClick={() => setConfirmResetOpen(true)}
+            disabled={pendingControl !== null}
+            className="inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-lg border border-line bg-surface-3 px-3.5 py-2 text-sm font-semibold text-ink hover:bg-surface-2 disabled:opacity-50"
+          >
+            <RotateCcw className="h-4 w-4" aria-hidden="true" />
+            Reset Scenario
+          </button>
+        )}
+      </section>
 
-      <ResultBanner
-        assertions={activeError ? [] : assertions}
-        outcome={runQuery.data?.outcome || null}
-        errorMessage={activeError}
-        hasActivity={hasActivity}
-      />
+      {backendUnavailable && (
+        <ErrorState
+          title="Unable to connect to JourneyGuard"
+          message="We're having trouble connecting to the hospital system. Simulation controls are paused until connection is restored."
+          technicalDetails={
+            journeysQuery.error instanceof Error
+              ? journeysQuery.error.message
+              : scenariosQuery.error instanceof Error
+              ? scenariosQuery.error.message
+              : "Backend unreachable"
+          }
+          onRetry={() => {
+            void journeysQuery.refetch();
+            void scenariosQuery.refetch();
+          }}
+        />
+      )}
+
+      {errorMsg && (
+        <ErrorState
+          title="Simulation action could not be completed"
+          message={`The requested simulation step did not complete (${errorMsg}). No false confirmation was recorded.`}
+          technicalDetails={errorMsg}
+          onRetry={() => setErrorMsg(null)}
+          retryLabel="Dismiss"
+          showStatusLink={false}
+        />
+      )}
+
+      {!errorMsg && !backendUnavailable && (
+        <ResultBanner
+          assertions={assertions}
+          outcome={runQuery.data?.outcome ?? null}
+          errorMessage={null}
+          hasActivity={hasActivity}
+        />
+      )}
 
       {batchRuns.length > 0 && (
         <section
           aria-label="All 5 Scenarios Scorecard"
-          className="rounded-xl border border-success-border bg-success-surface p-3"
+          className="rounded-xl border border-success-border bg-success-surface p-4"
         >
           <p className="mb-2 text-xs font-bold uppercase tracking-wide text-success-strong">
             5-Scenario Verification Scorecard — Click any run to inspect DB assertions
@@ -243,27 +281,26 @@ export default function FailureSimulationLabPage() {
         </section>
       )}
 
-      {/* Mobile Tabs */}
-      <div className="flex gap-2 overflow-x-auto pb-1 lg:hidden">
-        {(["Controls", "Timeline", "Database", "Result"] as const).map((t) => (
-          <button
-            key={t}
-            type="button"
-            onClick={() => setMobileTab(t)}
-            className={`min-h-[44px] rounded-lg px-3 text-sm font-semibold ${
-              mobileTab === t
-                ? "bg-brand-800 text-white"
-                : "border border-line bg-card text-muted"
-            }`}
-          >
-            {t}
-          </button>
-        ))}
-      </div>
+      {/* Guided Step-by-Step Workflow */}
+      <div className="space-y-5">
+        {/* Steps 1–4: Setup & Run */}
+        <section aria-label="Simulation setup and execution" className="rounded-xl border border-line bg-card p-5">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-line-soft pb-3">
+            <div>
+              <span className="text-xs font-bold uppercase tracking-wide text-brand-800">
+                Steps 1 – 4 · Setup &amp; Run
+              </span>
+              <h2 className="text-lg font-bold text-brand-900">
+                Choose a synthetic journey, select a failure scenario, and start
+              </h2>
+            </div>
+            {selectedScenarioObj && (
+              <span className="rounded-full bg-surface-2 px-3 py-1 text-xs font-semibold text-ink-2">
+                {selectedScenarioObj.title}
+              </span>
+            )}
+          </div>
 
-      {/* Desktop 3-Column Grid */}
-      <div className="grid gap-4 lg:grid-cols-12">
-        <div className={`space-y-4 lg:col-span-4 ${mobileTab === "Controls" ? "block" : "hidden lg:block"}`}>
           <RunSetupBar
             journeys={syntheticJourneys}
             scenarios={scenarios}
@@ -279,27 +316,51 @@ export default function FailureSimulationLabPage() {
             onRequestReset={() => setConfirmResetOpen(true)}
           />
 
-          <FaultControlPanel
-            runActive={Boolean(runId) && !backendUnavailable}
-            pendingControl={pendingControl}
-            onInjectFault={handleInjectFault}
-            onAction={handleAction}
-          />
-        </div>
+          {/* Step 3: Progressive Disclosure for Fault Injection & Recovery Controls */}
+          <div className="mt-5 border-t border-line-soft pt-4">
+            <button
+              type="button"
+              onClick={() => setShowAdvancedFaults((prev) => !prev)}
+              aria-expanded={showAdvancedFaults}
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-line bg-surface-3 px-3.5 py-2 text-sm font-semibold text-ink hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-cobalt"
+            >
+              {showAdvancedFaults ? (
+                <ChevronUp className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="h-4 w-4" aria-hidden="true" />
+              )}
+              {showAdvancedFaults ? "Hide" : "Show"} Step 3 &amp; 6: Manual Fault Injection &amp; Recovery Controls
+            </button>
+            {!runId && (
+              <p className="mt-1.5 text-xs text-muted">
+                Start a simulation above to enable manual fault injection and recovery actions.
+              </p>
+            )}
 
-        <div className={`lg:col-span-4 ${mobileTab === "Timeline" ? "block" : "hidden lg:block"}`}>
-          <LiveTimeline events={snapshotQuery.data?.events || []} />
-        </div>
+            {(showAdvancedFaults || Boolean(runId)) && (
+              <div className="mt-4">
+                <FaultControlPanel
+                  runActive={Boolean(runId) && !backendUnavailable}
+                  pendingControl={pendingControl}
+                  onInjectFault={handleInjectFault}
+                  onAction={handleAction}
+                />
+              </div>
+            )}
+          </div>
+        </section>
 
-        <div
-          className={`space-y-4 lg:col-span-4 ${
-            mobileTab === "Database" || mobileTab === "Result" ? "block" : "hidden lg:block"
-          }`}
-        >
-          <RecoveryStatusCard run={runQuery.data} snapshot={snapshotQuery.data} />
-          <DbVerificationPanel snapshot={snapshotQuery.data} />
-          <AssertionList assertions={assertions} hasActivity={hasActivity} />
-        </div>
+        {/* Step 5 & 6: Observe Results & Recovery Status */}
+        <section aria-label="Simulation results and verification" className="grid gap-5 lg:grid-cols-12">
+          <div className="lg:col-span-5">
+            <LiveTimeline events={snapshotQuery.data?.events || []} />
+          </div>
+          <div className="space-y-4 lg:col-span-7">
+            <RecoveryStatusCard run={runQuery.data} snapshot={snapshotQuery.data} />
+            <DbVerificationPanel snapshot={snapshotQuery.data} />
+            <AssertionList assertions={assertions} hasActivity={hasActivity} />
+          </div>
+        </section>
       </div>
 
       <ConfirmDialog
