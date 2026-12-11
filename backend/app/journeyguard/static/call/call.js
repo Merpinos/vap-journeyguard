@@ -256,7 +256,7 @@
         preRoll: Math.ceil(380 / ms),
         onset: Math.ceil(120 / ms),
         onsetOverAgent: Math.ceil(200 / ms),
-        endSilence: Math.ceil(720 / ms),
+        endSilence: Math.ceil(END_SILENCE_MS / ms),
         minSpeech: Math.ceil(300 / ms),
         maxFrames: Math.ceil(18000 / ms),
       };
@@ -364,6 +364,10 @@
     return picked && LANGUAGES.includes(picked.value) ? picked.value : "hinglish";
   }
 
+  // Speech is sent in segments cut at this much silence. The server decides when the caller has finished their
+  // turn (a pause to think, or a mobile number said in parts, is not the end of it) and joins the segments.
+  const END_SILENCE_MS = 1000;
+
   function newTurnId(c) {
     c.turnSeq += 1;
     return `w${Date.now().toString(36)}${c.turnSeq}`;
@@ -454,6 +458,8 @@
       waitingForMic: false,
       serverState: "listening",
       userSpeaking: false,
+      pausing: false,
+      heard: new Map(),
       lastAudioTurn: null,
       dropped: new Set(),
       endReason: "",
@@ -508,6 +514,7 @@
         speechStart: (overAgent) => onSpeechStart(c, overAgent),
         speechEnd: () => {
           c.userSpeaking = false;
+          send(c, { type: "speech.end" }); // too short to send: the server stops waiting for it
           render();
         },
         utterance: (b64) => sendUtterance(c, b64),
@@ -568,11 +575,12 @@
         break;
       case "state":
         c.serverState = ev.state || "listening";
+        c.pausing = c.serverState === "listening" && Boolean(ev.pause);
         if (c.serverState === "transcribing" || c.serverState === "thinking") c.replyShown = false;
         render();
         break;
       case "stt.final":
-        if (ev.transcript) caption("you", ev.transcript);
+        if (ev.transcript) heardCaption(c, ev.turn_id, ev.transcript);
         break;
       case "reply.text":
         c.replyShown = true;
@@ -610,12 +618,16 @@
   /** The caller started talking. Over Vaani's reply, that is a barge-in: stop her at once. */
   function onSpeechStart(c, overAgent) {
     c.userSpeaking = true;
+    c.pausing = false;
     if (overAgent || c.player.active) cutReply(c, true);
+    else send(c, { type: "speech.start" }); // Vaani holds a reply she has not started while the caller speaks
     render();
   }
 
+  /** Stop Vaani's audio. Over her reply, the rest of that turn's audio is dropped; over only her "one moment",
+   * the reply is kept: the server holds it, and answers it together with what the caller is adding. */
   function cutReply(c, tellServer) {
-    if (c.lastAudioTurn) c.dropped.add(c.lastAudioTurn);
+    if (c.lastAudioTurn && c.replyShown) c.dropped.add(c.lastAudioTurn);
     c.player.stop();
     if (tellServer) send(c, { type: "interrupt" });
   }
@@ -623,9 +635,29 @@
   function sendUtterance(c, b64) {
     c.userSpeaking = false;
     if (c.player.active) cutReply(c, false);
-    send(c, { type: "audio_utterance", audio_wav_b64: b64, turn_id: newTurnId(c), language_hint: c.language });
-    c.serverState = "thinking";
+    send(c, {
+      type: "audio_utterance",
+      audio_wav_b64: b64,
+      turn_id: newTurnId(c),
+      language_hint: c.language,
+      end_silence_ms: END_SILENCE_MS,
+    });
     render();
+  }
+
+  /** What the caller said this turn. A turn said in parts arrives again, longer, under the same id: one line. */
+  function heardCaption(c, turnId, text) {
+    const known = turnId && c.heard.get(turnId);
+    if (known && known.isConnected) {
+      known.lastChild.textContent = text;
+      ui.captions.scrollTop = ui.captions.scrollHeight;
+      return;
+    }
+    const item = caption("you", text);
+    if (turnId) {
+      c.heard.set(turnId, item);
+      if (c.heard.size > 40) c.heard.delete(c.heard.keys().next().value);
+    }
   }
 
   function onSocketClosed(c, e) {
@@ -912,6 +944,9 @@
       } else if (c.muted) {
         state = "muted";
         text = "You are muted";
+      } else if (c.pausing) {
+        state = "listening";
+        text = "Take your time · I'm listening";
       } else if (!c.mic) {
         state = "listening";
         text = "Type your message below";
@@ -981,6 +1016,7 @@
     while (ui.captions.children.length > MAX_CAPTIONS) ui.captions.removeChild(ui.captions.firstChild);
     ui.captions.scrollTop = ui.captions.scrollHeight;
     if (shown) typeOut(shown, text); // after the bubble is on the page, which the typing checks for
+    return item;
   }
 
   function showHandoff(c) {
