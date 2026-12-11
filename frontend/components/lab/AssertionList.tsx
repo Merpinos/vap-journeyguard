@@ -13,7 +13,7 @@ export function AssertionList({
   return (
     <section
       aria-label="Automatic Database Assertions"
-      className="rounded-xl border border-line bg-card p-4 shadow-xs"
+      className="rounded-lg border border-line bg-card p-4 shadow-xs"
     >
       <h2 className="text-base font-semibold text-brand-900">Automatic Assertions</h2>
       {assertions.length === 0 ? (

@@ -70,7 +70,7 @@ export default function AppointmentsPage() {
           ["Cancelled", counts.cancelled, "text-muted"],
           ["Open slots left", counts.open, "text-cobalt"],
         ].map(([label, n, color]) => (
-          <div key={String(label)} className="rounded-2xl border border-line bg-card px-4 py-3">
+          <div key={String(label)} className="rounded-xl border border-line bg-card px-4 py-3">
             <p className="text-xs text-muted">{label}</p>
             <p className={`mt-1 text-2xl font-bold tabular-nums ${color}`}>{book.isLoading ? "…" : n}</p>
           </div>
@@ -318,7 +318,7 @@ function AppointmentDetail({ entry, onClose, onReschedule }: { entry: BookEntry 
               <Badge tone={STATUS[entry.status].tone}>{STATUS[entry.status].label}</Badge>
             </span>
           </div>
-          <dl className="grid grid-cols-2 gap-3 rounded-xl bg-surface-3 p-4 text-sm">
+          <dl className="grid grid-cols-2 gap-3 rounded-lg bg-surface-3 p-4 text-sm">
             <div>
               <dt className="text-xs text-subtle">When</dt>
               <dd className="font-semibold text-ink">
@@ -339,7 +339,7 @@ function AppointmentDetail({ entry, onClose, onReschedule }: { entry: BookEntry 
             </div>
           </dl>
           {entry.status === "PENDING" && (
-            <p className="flex gap-2 rounded-xl border border-warning-border bg-warning-surface px-3 py-2 text-xs text-warning">
+            <p className="flex gap-2 rounded-lg border border-warning-border bg-warning-surface px-3 py-2 text-xs text-warning">
               <Clock className="h-4 w-4 shrink-0" aria-hidden="true" /> The hospital has not confirmed this yet. Do not tell the patient it is booked.
             </p>
           )}

@@ -59,7 +59,7 @@ export default function AnalyticsPage() {
             <Kpi label="Peak hour" value={s.peak_hour !== null ? hourLabel(s.peak_hour) : "—"} icon={PhoneIncoming} tone="brand" hint="Busiest hour, IST" />
           </>
         ) : (
-          Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="h-[118px] rounded-2xl" />)
+          Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="h-[118px] rounded-xl" />)
         )}
       </div>
 
@@ -114,11 +114,11 @@ export default function AnalyticsPage() {
         </Card>
         <Card title="Most common enquiries">{s ? <RankedBars data={s.intents} total={s.total_calls} /> : <Skeleton className="h-[220px]" />}</Card>
         <Card title="Languages spoken">
-          {s ? <RankedBars data={s.languages} total={s.total_calls} color="#1f4fb5" /> : <Skeleton className="h-[120px]" />}
+          {s ? <RankedBars data={s.languages} total={s.total_calls} color="#b3893c" /> : <Skeleton className="h-[120px]" />}
           {s && (
             <div className="mt-6">
               <p className="mb-3 text-xs font-semibold text-subtle">Channels</p>
-              <RankedBars data={s.channels} total={s.total_calls} color="#0f4a2e" />
+              <RankedBars data={s.channels} total={s.total_calls} color="#153b70" />
             </div>
           )}
         </Card>

@@ -15,7 +15,7 @@ export function TechnicalDetailsPanel({ details, lang }: TechnicalDetailsPanelPr
   return (
     <section
       aria-label={dict.technical_panel.title}
-      className="rounded-xl border border-brand-800/30 bg-card p-5 shadow-sm"
+      className="rounded-lg border border-brand-800/30 bg-card p-5 shadow-sm"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-soft pb-3">
         <h2 className="text-base font-bold text-brand-900">{dict.technical_panel.title}</h2>

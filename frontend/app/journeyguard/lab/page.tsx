@@ -203,7 +203,7 @@ export default function FailureSimulationLabPage() {
       {batchRuns.length > 0 && (
         <section
           aria-label="All 5 Scenarios Scorecard"
-          className="rounded-xl border border-success-border bg-success-surface p-3"
+          className="rounded-lg border border-success-border bg-success-surface p-3"
         >
           <p className="mb-2 text-xs font-bold uppercase tracking-wide text-success-strong">
             5-Scenario Verification Scorecard — Click any run to inspect DB assertions

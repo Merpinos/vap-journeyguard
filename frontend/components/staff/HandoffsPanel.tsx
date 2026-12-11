@@ -72,7 +72,7 @@ export function HandoffsPanel({ handoffs, busyId, onResolve, onOpenJourney, onTe
   };
 
   return (
-    <section className="overflow-hidden rounded-xl border border-line bg-card shadow-sm">
+    <section className="overflow-hidden rounded-lg border border-line bg-card shadow-sm">
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line-soft px-5 py-4">
         <h2 className="flex items-center gap-2 text-lg font-bold text-brand-900">
           <UserRound className="h-5 w-5 text-care" aria-hidden /> Callers waiting for a person

@@ -93,7 +93,7 @@ export default function JourneyGuardOverviewPage() {
   return (
     <div className="space-y-6">
       {/* Hero Strip */}
-      <section className="flex flex-col justify-between gap-4 rounded-xl border border-line bg-card p-6 shadow-sm md:flex-row md:items-center">
+      <section className="flex flex-col justify-between gap-4 rounded-lg border border-line bg-card p-6 shadow-sm md:flex-row md:items-center">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-bold text-brand-900">
@@ -127,7 +127,7 @@ export default function JourneyGuardOverviewPage() {
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-danger/30 bg-danger-surface p-4 text-sm text-danger"
+          className="rounded-lg border border-danger/30 bg-danger-surface p-4 text-sm text-danger"
         >
           {error}
         </div>
@@ -140,7 +140,7 @@ export default function JourneyGuardOverviewPage() {
           return (
             <div
               key={card.label}
-              className={`rounded-xl border border-line p-4 shadow-sm ${card.bg}`}
+              className={`rounded-lg border border-line p-4 shadow-sm ${card.bg}`}
             >
               <div className="flex items-center justify-between">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted">
@@ -156,7 +156,7 @@ export default function JourneyGuardOverviewPage() {
 
       {/* Needs Attention + Recent Activity */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <section className="rounded-xl border border-line bg-card shadow-sm">
+        <section className="rounded-lg border border-line bg-card shadow-sm">
           <header className="flex items-center justify-between border-b border-line-soft px-5 py-4">
             <div className="flex items-center gap-2">
               <AlertTriangle className="h-4 w-4 text-warning" aria-hidden="true" />
@@ -205,7 +205,7 @@ export default function JourneyGuardOverviewPage() {
           </ul>
         </section>
 
-        <section className="rounded-xl border border-line bg-card shadow-sm">
+        <section className="rounded-lg border border-line bg-card shadow-sm">
           <header className="flex items-center justify-between border-b border-line-soft px-5 py-4">
             <h2 className="text-base font-bold text-brand-900">Recent Activity</h2>
             <Link

@@ -30,7 +30,7 @@ export function VoiceWaveformBars({ bars, mode }: VoiceWaveformBarsProps) {
     return Math.max(0, Math.min(1, Number.isFinite(raw) ? raw : 0));
   });
 
-  // On the bottle-green call panel: Vaani speaks in vermilion, the caller in bone. No glows.
+  // On the navy call panel: Vaani speaks in champagne gold, the caller in soft white. No glows.
   const barColor =
     mode === "user_speaking"
       ? "bg-canvas"
@@ -58,7 +58,7 @@ export function VoiceWaveformBars({ bars, mode }: VoiceWaveformBarsProps) {
       data-wave-mode={mode}
       className="flex flex-col items-center gap-2.5"
     >
-      <div className="flex h-16 items-center justify-center gap-2 rounded-2xl border border-white/10 bg-white/5 px-6 py-2">
+      <div className="flex h-16 items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/5 px-6 py-2">
         {safeBars.map((level, idx) => {
           let heightPx = 10;
           if (mode === "user_speaking" || mode === "assistant_speaking") {

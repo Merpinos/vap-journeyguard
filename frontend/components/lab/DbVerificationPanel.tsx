@@ -30,7 +30,7 @@ export function DbVerificationPanel({ snapshot }: { snapshot: DbSnapshot | undef
   return (
     <section
       aria-label="Read-Only Database Proof"
-      className="rounded-xl border border-line bg-card p-4 shadow-xs"
+      className="rounded-lg border border-line bg-card p-4 shadow-xs"
     >
       <div className="mb-3 flex items-center justify-between">
         <h2 className="text-base font-semibold text-brand-900">Database Proof (Read-Only)</h2>

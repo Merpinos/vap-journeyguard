@@ -86,7 +86,7 @@ export function UrgentAlertBanner({
       tabIndex={-1}
       role="alert"
       aria-label="Urgent patient escalation"
-      className="flex flex-col justify-between gap-4 rounded-xl border border-danger/40 bg-danger-surface p-5 shadow-sm focus:outline-2 focus:outline-danger xl:flex-row xl:items-center"
+      className="flex flex-col justify-between gap-4 rounded-lg border border-danger/40 bg-danger-surface p-5 shadow-sm focus:outline-2 focus:outline-danger xl:flex-row xl:items-center"
     >
       <div className="flex items-start gap-4">
         <span className="shrink-0 rounded-full bg-danger p-3 text-white">

@@ -71,7 +71,7 @@ export default function OverviewPage() {
   return (
     <div className="space-y-6">
       {/* Hero */}
-      <section className="relative overflow-hidden rounded-3xl bg-brand-900 text-white">
+      <section className="relative overflow-hidden rounded-xl bg-brand-900 text-white">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={PLACE_PHOTOS.reception.src}
@@ -89,10 +89,10 @@ export default function OverviewPage() {
             safety rule fires.
           </p>
           <div className="mt-5 flex flex-wrap gap-2">
-            <Link href="/journeyguard/calls" className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-action px-4 text-sm font-semibold text-white hover:bg-action-hover">
+            <Link href="/journeyguard/calls" className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-white px-4 text-sm font-semibold text-brand-900 hover:bg-brand-50">
               <PhoneCall className="h-4 w-4" aria-hidden="true" /> Open live calls
             </Link>
-            <Link href="/journeyguard/appointments" className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-white/10 px-4 text-sm font-semibold text-white hover:bg-white/15">
+            <Link href="/journeyguard/appointments" className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-white/10 px-4 text-sm font-semibold text-white hover:bg-white/15">
               <CalendarCheck2 className="h-4 w-4" aria-hidden="true" /> Book an appointment
             </Link>
           </div>
@@ -137,7 +137,7 @@ export default function OverviewPage() {
             <Kpi label="Needed a human" value={s.outcomes.HANDOFF + s.outcomes.EMERGENCY} icon={Headset} tone="action" hint={`${s.outcomes.EMERGENCY} safety escalations · ${s.outcomes.HANDOFF} callbacks`} />
           </>
         ) : (
-          [0, 1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-[118px] rounded-2xl" />)
+          [0, 1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-[118px] rounded-xl" />)
         )}
       </div>
 
@@ -184,7 +184,7 @@ export default function OverviewPage() {
               {upcoming.map((a) => {
                 const doc = doctorById(a.doctor_id, book.data?.doctors);
                 return (
-                  <li key={a.request_id} className="flex items-center gap-3 rounded-xl px-3 py-2.5 hover:bg-surface-3">
+                  <li key={a.request_id} className="flex items-center gap-3 rounded-lg px-3 py-2.5 hover:bg-surface-3">
                     {doc && <DoctorAvatar doctorId={doc.doctor_id} name={doc.name} size={36} />}
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-semibold text-ink">{a.patient_name ?? a.patient_id}</p>
@@ -236,7 +236,7 @@ export default function OverviewPage() {
             </ol>
           )}
         </Card>
-        <section className="relative min-h-[240px] overflow-hidden rounded-2xl">
+        <section className="relative min-h-[240px] overflow-hidden rounded-xl">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={PLACE_PHOTOS.corridor.src} alt="Quiet hospital corridor with waiting chairs" className="absolute inset-0 h-full w-full object-cover" />
           <div className="absolute inset-0 bg-brand-950/70" />
@@ -256,7 +256,7 @@ function VoiceStatusCard({ call, now }: { call: LiveCall | undefined; now: numbe
   const mode: VoiceMode = !call ? "idle" : now - new Date(call.last_activity_at).getTime() < 6000 ? "speaking" : "listening";
   const label = { idle: "Ready for the next call", listening: "Listening", speaking: "Speaking", processing: "Processing" }[mode];
   return (
-    <section className="relative overflow-hidden rounded-2xl bg-brand-950 text-white xl:col-span-2">
+    <section className="relative overflow-hidden rounded-xl bg-brand-950 text-white xl:col-span-2">
       <div className="flex flex-wrap items-start justify-between gap-3 p-5">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brand-300">AI voice receptionist</p>
@@ -271,12 +271,12 @@ function VoiceStatusCard({ call, now }: { call: LiveCall | undefined; now: numbe
         {call ? (
           <Link
             href={`/journeyguard/calls?call=${encodeURIComponent(call.session_id)}`}
-            className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-action px-4 text-sm font-semibold text-white hover:bg-action-hover"
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-white px-4 text-sm font-semibold text-brand-900 hover:bg-brand-50"
           >
             <Headset className="h-4 w-4" aria-hidden="true" /> Human takeover
           </Link>
         ) : (
-          <a href={CALL_PAGE} className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-white/10 px-4 text-sm font-semibold text-white hover:bg-white/15">
+          <a href={CALL_PAGE} className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-white/10 px-4 text-sm font-semibold text-white hover:bg-white/15">
             Place a test call <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </a>
         )}
@@ -345,7 +345,7 @@ function ActivityFeed({ calls, now, loading }: { calls: LiveCall[]; now: number;
         <ul className="max-h-[330px] overflow-y-auto">
           {items.map((it, i) => (
             <motion.li key={it.key} initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.03 }}>
-              <Link href={`/journeyguard/calls?call=${encodeURIComponent(it.sid)}`} className="flex gap-3 rounded-xl px-3 py-2.5 hover:bg-surface-3">
+              <Link href={`/journeyguard/calls?call=${encodeURIComponent(it.sid)}`} className="flex gap-3 rounded-lg px-3 py-2.5 hover:bg-surface-3">
                 <Monogram name={it.who} size={30} tone="bone" />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-baseline justify-between gap-2">

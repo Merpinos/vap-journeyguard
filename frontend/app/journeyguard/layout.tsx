@@ -180,7 +180,7 @@ function SidebarBody({ pathname, connected }: { pathname: string | null; connect
   return (
     <>
       <div className="flex h-16 items-center gap-3 border-b border-white/10 px-5">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-vermilion text-white">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-800 text-gold ring-1 ring-gold/40">
           <HeartHandshake className="h-[18px] w-[18px]" aria-hidden="true" />
         </span>
         <div>
@@ -211,8 +211,8 @@ function SidebarBody({ pathname, connected }: { pathname: string | null; connect
                       <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
                       <span className="flex-1">{item.label}</span>
                       {"live" in item && liveCount > 0 && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-vermilion px-1.5 py-0.5 text-[10px] font-bold text-white">
-                          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" aria-hidden="true" />
+                        <span className="inline-flex items-center gap-1 rounded-full bg-gold px-1.5 py-0.5 text-[10px] font-bold text-brand-950">
+                          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-brand-950" aria-hidden="true" />
                           {liveCount}
                         </span>
                       )}
@@ -225,7 +225,7 @@ function SidebarBody({ pathname, connected }: { pathname: string | null; connect
         ))}
       </nav>
       <div className="space-y-3 border-t border-white/10 p-4">
-        <div className="rounded-xl bg-white/5 px-3 py-2">
+        <div className="rounded-lg bg-white/5 px-3 py-2">
           <p className="text-sm font-semibold text-white">Team VAP Hospital</p>
           <p className="text-[11px] text-brand-300">OPD front desk · 10 departments</p>
         </div>
@@ -342,7 +342,7 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
   };
 
   return (
-    <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-line bg-card/95 px-4 backdrop-blur sm:px-6">
+    <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-line bg-card px-4 sm:px-6">
       <button type="button" onClick={onMenu} aria-label="Open navigation" className="rounded-lg p-2 text-ink hover:bg-surface-2 lg:hidden">
         <Menu className="h-5 w-5" aria-hidden="true" />
       </button>
@@ -356,7 +356,7 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
           value={term}
           onChange={(e) => setTerm(e.target.value)}
           placeholder="Search patients by name, ID, journey or last 4 digits"
-          className="h-10 w-full rounded-xl border border-line bg-surface-3 pl-9 pr-3 text-sm text-ink placeholder:text-subtle focus:border-cobalt focus:bg-card focus:outline-none focus:ring-2 focus:ring-cobalt/20"
+          className="h-10 w-full rounded-lg border border-line bg-surface-3 pl-9 pr-3 text-sm text-ink placeholder:text-subtle focus:border-cobalt focus:bg-card focus:outline-none focus:ring-2 focus:ring-cobalt/20"
         />
       </form>
       <div className="ml-auto flex items-center gap-2 sm:gap-4">
@@ -378,7 +378,7 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
             onClick={() => setOpen((v) => !v)}
             aria-expanded={open}
             aria-label={`Notifications, ${urgent} need attention`}
-            className="relative rounded-xl p-2.5 text-ink hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-cobalt"
+            className="relative rounded-lg p-2.5 text-ink hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-cobalt"
           >
             <Bell className="h-5 w-5" aria-hidden="true" />
             {urgent > 0 && (
@@ -388,7 +388,7 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
             )}
           </button>
           {open && (
-            <div className="absolute right-0 top-12 z-30 w-[min(360px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-line bg-card shadow-xl">
+            <div className="absolute right-0 top-12 z-30 w-[min(360px,calc(100vw-2rem))] overflow-hidden rounded-xl border border-line bg-card shadow-xl">
               <p className="border-b border-line-soft px-4 py-3 text-sm font-semibold text-ink">Needs attention</p>
               {notices.length === 0 ? (
                 <p className="px-4 py-6 text-center text-sm text-muted">All clear. Nothing is waiting on the desk.</p>

@@ -24,7 +24,7 @@ export function JourneyDrawer({
     return (
       <aside
         aria-label="Journey inspection drawer"
-        className="rounded-xl border border-line bg-card p-5 text-sm text-muted shadow-sm"
+        className="rounded-lg border border-line bg-card p-5 text-sm text-muted shadow-sm"
       >
         Select an active journey to inspect its verified state, timeline, and staff controls.
       </aside>
@@ -34,7 +34,7 @@ export function JourneyDrawer({
   return (
     <aside
       aria-label="Journey inspection drawer"
-      className="space-y-4 rounded-xl border border-line bg-card p-5 shadow-md"
+      className="space-y-4 rounded-lg border border-line bg-card p-5 shadow-md"
     >
       <header className="flex items-start justify-between gap-2 border-b border-line-soft pb-3">
         <div>
