@@ -57,7 +57,7 @@ export default function QueuePage() {
           ["Waiting", totals.waiting],
           ["Seen", totals.seen],
         ].map(([k, v]) => (
-          <div key={String(k)} className="rounded-2xl border border-line bg-card px-4 py-3">
+          <div key={String(k)} className="rounded-xl border border-line bg-card px-4 py-3">
             <p className="text-xs text-muted">{k}</p>
             <p className="mt-1 text-2xl font-bold tabular-nums text-ink">{queue.isLoading ? "…" : v}</p>
           </div>
@@ -92,7 +92,7 @@ export default function QueuePage() {
                 bodyClassName="p-2"
               >
                 {q.now_serving && (
-                  <div className="m-2 rounded-xl bg-action-surface px-3 py-2.5">
+                  <div className="m-2 rounded-lg bg-action-surface px-3 py-2.5">
                     <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-action-ink">
                       <Stethoscope className="h-3.5 w-3.5" aria-hidden="true" /> Now serving
                     </p>
@@ -101,7 +101,7 @@ export default function QueuePage() {
                 )}
                 <ol>
                   {q.items.map((it) => (
-                    <li key={it.request_id} className="flex items-center gap-3 rounded-xl px-3 py-2.5">
+                    <li key={it.request_id} className="flex items-center gap-3 rounded-lg px-3 py-2.5">
                       <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-surface-2 text-xs font-bold tabular-nums text-ink-2">
                         {it.stage === "SEEN" ? <CheckCircle2 className="h-4 w-4 text-success" aria-label="Seen" /> : it.position ?? "·"}
                       </span>

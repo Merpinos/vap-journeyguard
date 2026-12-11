@@ -122,7 +122,7 @@ export default function RecoveryLogsPage() {
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-danger/30 bg-danger-surface p-4 text-sm text-danger"
+          className="rounded-lg border border-danger/30 bg-danger-surface p-4 text-sm text-danger"
         >
           {error}
         </div>
@@ -131,7 +131,7 @@ export default function RecoveryLogsPage() {
       {/* Filter Bar */}
       <section
         aria-label="Log filters"
-        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-card p-4 shadow-sm"
+        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-card p-4 shadow-sm"
       >
         <div className="flex flex-wrap items-center gap-3">
           <input
@@ -182,7 +182,7 @@ export default function RecoveryLogsPage() {
       </section>
 
       {/* Logs Table */}
-      <div className="overflow-hidden rounded-xl border border-line bg-card shadow-sm">
+      <div className="overflow-hidden rounded-lg border border-line bg-card shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead className="border-b border-line bg-canvas text-xs font-semibold uppercase text-muted">

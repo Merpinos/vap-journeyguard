@@ -84,7 +84,7 @@ function Patients() {
                 value={term}
                 onChange={(e) => setTerm(e.target.value)}
                 placeholder="Search by name, patient ID, journey code or last 4 digits"
-                className="h-10 w-full rounded-xl border border-line bg-surface-3 pl-9 pr-3 text-sm focus:border-cobalt focus:bg-card focus:outline-none focus:ring-2 focus:ring-cobalt/20"
+                className="h-10 w-full rounded-lg border border-line bg-surface-3 pl-9 pr-3 text-sm focus:border-cobalt focus:bg-card focus:outline-none focus:ring-2 focus:ring-cobalt/20"
               />
             </label>
             <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Filter patients">
@@ -222,7 +222,7 @@ function PatientProfile({ patientId, summary, onClose }: { patientId: string; su
 
   return (
     <aside className="space-y-4" aria-label="Patient profile">
-      <section className="overflow-hidden rounded-2xl border border-line bg-card">
+      <section className="overflow-hidden rounded-xl border border-line bg-card">
         <div className="flex items-start gap-4 bg-brand-900 p-5 text-white">
           <Monogram name={r?.patient.full_name ?? summary?.full_name} size={56} tone="bone" />
           <div className="min-w-0 flex-1">
@@ -263,7 +263,7 @@ function PatientProfile({ patientId, summary, onClose }: { patientId: string; su
               const doc = doctorById(a.doctor_id);
               const tone: Tone = a.status === "CONFIRMED" && a.verified ? "success" : a.status === "CANCELLED" ? "neutral" : "warning";
               return (
-                <li key={a.request_id} className="flex items-center gap-3 rounded-xl px-3 py-2.5">
+                <li key={a.request_id} className="flex items-center gap-3 rounded-lg px-3 py-2.5">
                   {doc && <DoctorAvatar doctorId={doc.doctor_id} name={doc.name} size={34} />}
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-semibold text-ink">{a.doctor_name ?? doc?.name}</p>
@@ -288,7 +288,7 @@ function PatientProfile({ patientId, summary, onClose }: { patientId: string; su
           <ul>
             {calls.data!.items.slice(0, 5).map((c) => (
               <li key={c.session_id}>
-                <Link href={`/journeyguard/calls?call=${encodeURIComponent(c.session_id)}`} className="block rounded-xl px-3 py-2.5 hover:bg-surface-3">
+                <Link href={`/journeyguard/calls?call=${encodeURIComponent(c.session_id)}`} className="block rounded-lg px-3 py-2.5 hover:bg-surface-3">
                   <span className="flex items-center justify-between gap-2">
                     <span className="flex items-center gap-2 text-sm font-semibold text-ink">
                       <PhoneCall className="h-3.5 w-3.5 text-subtle" aria-hidden="true" />

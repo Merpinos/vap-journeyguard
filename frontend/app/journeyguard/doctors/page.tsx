@@ -35,7 +35,7 @@ export default function DoctorsPage() {
       <ErrorNote error={week.error} />
       <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
         {week.isLoading
-          ? Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-[380px] rounded-2xl" />)
+          ? Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-[380px] rounded-xl" />)
           : doctors
               .filter((d) => dept === "all" || d.department === dept)
               .map((d) => {
@@ -46,7 +46,7 @@ export default function DoctorsPage() {
                 const openToday = todays.filter((s) => s.status === "OPEN" && new Date(s.starts_at).getTime() > now).length;
                 const booked = todays.filter((s) => s.status !== "OPEN").length;
                 return (
-                  <article key={d.doctor_id} className="group overflow-hidden rounded-2xl border border-line bg-card shadow-[0_1px_2px_rgba(27,36,32,0.05)]">
+                  <article key={d.doctor_id} className="group overflow-hidden rounded-xl border border-line bg-card shadow-[0_1px_2px_rgba(16,28,53,0.06)]">
                     <div className="relative h-56 bg-brand-100">
                       {p?.photo ? (
                         // eslint-disable-next-line @next/next/no-img-element
@@ -93,7 +93,7 @@ export default function DoctorsPage() {
                           <dd>{p?.languages.join(", ")}</dd>
                         </div>
                       </dl>
-                      <div className="mt-4 rounded-xl bg-surface-3 px-3 py-2.5 text-xs">
+                      <div className="mt-4 rounded-lg bg-surface-3 px-3 py-2.5 text-xs">
                         <p className="text-subtle">Next open slot</p>
                         <p className="mt-0.5 font-semibold text-ink">
                           {next ? `${istDate(next.starts_at, { weekday: "short", day: "numeric", month: "short" })}, ${istTime(next.starts_at)}` : "None this week"}

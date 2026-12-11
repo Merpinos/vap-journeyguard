@@ -13,12 +13,12 @@ const MOTION: Record<VoiceMode, { amp: number; jitter: number; speed: number }> 
 };
 
 const STRANDS = [
-  { color: [169, 201, 178], alpha: 0.95, freq: 1.0, phase: 0, scale: 1 }, // brand-300
-  { color: [241, 236, 225], alpha: 0.75, freq: 1.18, phase: 1.1, scale: 0.82 }, // bone
-  { color: [169, 201, 178], alpha: 0.55, freq: 0.86, phase: 2.3, scale: 0.68 },
-  { color: [224, 69, 47], alpha: 0.7, freq: 1.32, phase: 3.4, scale: 0.55 }, // vermilion
-  { color: [241, 236, 225], alpha: 0.35, freq: 0.72, phase: 4.2, scale: 0.92 },
-  { color: [125, 170, 140], alpha: 0.45, freq: 1.5, phase: 5.1, scale: 0.4 },
+  { color: [168, 182, 207], alpha: 0.95, freq: 1.0, phase: 0, scale: 1 }, // soft navy (brand-300)
+  { color: [232, 236, 244], alpha: 0.75, freq: 1.18, phase: 1.1, scale: 0.82 }, // near white
+  { color: [168, 182, 207], alpha: 0.55, freq: 0.86, phase: 2.3, scale: 0.68 },
+  { color: [198, 165, 106], alpha: 0.8, freq: 1.32, phase: 3.4, scale: 0.55 }, // champagne gold
+  { color: [232, 236, 244], alpha: 0.35, freq: 0.72, phase: 4.2, scale: 0.92 },
+  { color: [86, 114, 160], alpha: 0.5, freq: 1.5, phase: 5.1, scale: 0.4 }, // royal (brand-500)
 ];
 
 /**
@@ -111,7 +111,7 @@ export function VoiceField({
         }
       });
       // The quiet baseline the strands rise from.
-      ctx.fillStyle = "rgba(241,236,225,0.08)";
+      ctx.fillStyle = "rgba(232,236,244,0.08)";
       ctx.fillRect(0, mid - 0.5, w, 1);
 
       if (!reduced) raf = requestAnimationFrame(draw);

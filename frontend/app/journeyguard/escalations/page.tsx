@@ -57,7 +57,7 @@ export default function EscalationsPage() {
           />
         }
       />
-      <div className="mb-5 flex gap-3 rounded-2xl border border-danger-border bg-danger-surface p-4 text-sm text-danger">
+      <div className="mb-5 flex gap-3 rounded-xl border border-danger-border bg-danger-surface p-4 text-sm text-danger">
         <HeartPulse className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
         <p>
           <span className="font-semibold">Vaani never diagnoses.</span> An escalation means a fixed safety rule matched what the caller said. It is not a
@@ -205,7 +205,7 @@ function ResolveDialog({ escalation, onClose }: { escalation: CentreEscalation |
         onChange={(e) => setNote(e.target.value)}
         rows={4}
         placeholder="For example: nurse called back, advised to come to the emergency department."
-        className="mt-2 w-full rounded-xl border border-line bg-card p-3 text-sm focus:border-cobalt focus:outline-none focus:ring-2 focus:ring-cobalt/20"
+        className="mt-2 w-full rounded-lg border border-line bg-card p-3 text-sm focus:border-cobalt focus:outline-none focus:ring-2 focus:ring-cobalt/20"
       />
       <div className="mt-4 flex justify-end gap-2">
         <button type="button" className={buttonClass.secondary} onClick={onClose}>

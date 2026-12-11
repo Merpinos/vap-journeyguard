@@ -15,7 +15,7 @@ export function ActiveJourneysTable({
   onSelect,
 }: ActiveJourneysTableProps) {
   return (
-    <section className="overflow-hidden rounded-xl border border-line bg-card shadow-sm">
+    <section className="overflow-hidden rounded-lg border border-line bg-card shadow-sm">
       <header className="flex items-center justify-between border-b border-line-soft px-5 py-4">
         <h2 className="text-lg font-bold text-brand-900">Active Journeys</h2>
         <span className="text-xs font-semibold text-muted">{journeys.length} shown</span>

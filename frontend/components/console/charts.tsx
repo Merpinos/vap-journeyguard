@@ -15,15 +15,16 @@ import {
 
 import type { CallAnalytics, NamedCount } from "@/lib/console";
 
-/** Validated categorical order (light surface): AI handled, needed a person, emergency escalation. */
+/** Validated categorical order (white surface, colour-blind safe): AI handled (royal), needed a person (gold),
+ * emergency escalation (burgundy). */
 export const SERIES = {
-  ai: { color: "#18804f", label: "Handled by AI" },
-  person: { color: "#1f4fb5", label: "Needed a person" },
-  emergency: { color: "#e0452f", label: "Emergency escalation" },
+  ai: { color: "#2b5797", label: "Handled by AI" },
+  person: { color: "#b3893c", label: "Needed a person" },
+  emergency: { color: "#a93645", label: "Emergency escalation" },
 };
-const SURFACE = "#fffdf8";
-const GRID = "#e9e3d7";
-const AXIS = { fontSize: 11, fill: "#5f6962" };
+const SURFACE = "#ffffff";
+const GRID = "#e4e8ef";
+const AXIS = { fontSize: 11, fill: "#5a6578" };
 
 function Legend({ items }: { items: Array<{ color: string; label: string }> }) {
   return (
@@ -72,7 +73,7 @@ export function CallsOverTime({ data, height = 220 }: { data: CallAnalytics["ser
             <XAxis dataKey="name" tick={AXIS} tickLine={false} axisLine={{ stroke: GRID }} interval="preserveStartEnd" minTickGap={12} />
             <YAxis allowDecimals={false} tick={AXIS} tickLine={false} axisLine={false} />
             <Tooltip
-              cursor={{ fill: "rgba(15,74,46,0.06)" }}
+              cursor={{ fill: "rgba(21,59,112,0.06)" }}
               content={({ active, payload, label }) =>
                 active && payload?.length ? (
                   <TipBox
@@ -170,7 +171,7 @@ export function PeakHours({ hourly, peak, height = 180 }: { hourly: CallAnalytic
             <XAxis dataKey="name" tick={AXIS} tickLine={false} axisLine={{ stroke: GRID }} interval={1} />
             <YAxis allowDecimals={false} tick={AXIS} tickLine={false} axisLine={false} />
             <Tooltip
-              cursor={{ fill: "rgba(15,74,46,0.06)" }}
+              cursor={{ fill: "rgba(21,59,112,0.06)" }}
               content={({ active, payload }) =>
                 active && payload?.length ? (
                   <TipBox title={`${payload[0].payload.name} – ${hourLabel(payload[0].payload.hour + 1)}`} rows={[{ label: "Calls", value: Number(payload[0].value) }]} />
@@ -179,7 +180,7 @@ export function PeakHours({ hourly, peak, height = 180 }: { hourly: CallAnalytic
             />
             <Bar dataKey="calls" radius={[4, 4, 0, 0]}>
               {rows.map((r) => (
-                <Cell key={r.hour} fill={r.hour === peak ? "#0f4a2e" : "#8fbf9f"} />
+                <Cell key={r.hour} fill={r.hour === peak ? "#153b70" : "#7089b4"} />
               ))}
             </Bar>
           </BarChart>
@@ -205,7 +206,7 @@ export function hourLabel(h: number): string {
 }
 
 /** A ranked list: what callers asked for, which languages they spoke. One hue; numbers in text ink. */
-export function RankedBars({ data, total, color = "#18804f" }: { data: NamedCount[]; total: number; color?: string }) {
+export function RankedBars({ data, total, color = "#2b5797" }: { data: NamedCount[]; total: number; color?: string }) {
   const max = Math.max(1, ...data.map((d) => d.calls));
   if (!data.length) return <p className="text-sm text-muted">No calls in this period.</p>;
   return (

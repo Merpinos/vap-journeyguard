@@ -204,7 +204,7 @@ function CallRow({ call, now, active, onSelect }: { call: LiveCall; now: number;
       type="button"
       onClick={onSelect}
       aria-current={active ? "true" : undefined}
-      className={`flex w-full items-start gap-3 rounded-xl px-3 py-3 text-left transition focus-visible:outline-2 focus-visible:outline-cobalt ${
+      className={`flex w-full items-start gap-3 rounded-lg px-3 py-3 text-left transition focus-visible:outline-2 focus-visible:outline-cobalt ${
         active ? "bg-brand-100" : "hover:bg-surface-3"
       }`}
     >
@@ -273,7 +273,7 @@ function CallDetail({ call, now, thinking }: { call: LiveCall; now: number; thin
     <>
       <div className="min-w-0 space-y-5">
         {/* Caller profile and the live voice */}
-        <section className="overflow-hidden rounded-2xl border border-line bg-card shadow-[0_1px_2px_rgba(27,36,32,0.05)]">
+        <section className="overflow-hidden rounded-xl border border-line bg-card shadow-[0_1px_2px_rgba(16,28,53,0.06)]">
           <div className="flex flex-wrap items-center gap-4 p-5">
             <Monogram name={call.caller_name ?? "?"} size={52} />
             <div className="min-w-0 flex-1">
@@ -319,7 +319,7 @@ function CallDetail({ call, now, thinking }: { call: LiveCall; now: number; thin
               <span className="rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-brand-200">{languageOf(call)}</span>
             </div>
             {taken && (
-              <span className="absolute right-4 top-3 rounded-full bg-vermilion px-2.5 py-1 text-[11px] font-semibold text-white">
+              <span className="absolute right-4 top-3 rounded-full bg-gold px-2.5 py-1 text-[11px] font-semibold text-brand-950">
                 Front desk: {taken.action === "takeover" ? "took over" : taken.action === "end" ? "ended" : `${taken.action}d`}
               </span>
             )}
@@ -339,7 +339,7 @@ function CallDetail({ call, now, thinking }: { call: LiveCall; now: number; thin
                         <UserRound className="h-3.5 w-3.5" aria-hidden="true" />
                       </span>
                       <div className="max-w-[80%]">
-                        <p className="rounded-2xl rounded-bl-md bg-surface-2 px-4 py-2.5 text-sm text-ink">{t.caller}</p>
+                        <p className="rounded-xl rounded-bl-md bg-surface-2 px-4 py-2.5 text-sm text-ink">{t.caller}</p>
                         <p className="mt-1 pl-1 text-[11px] text-subtle">Caller · {istTime(t.at)}</p>
                       </div>
                     </div>
@@ -347,7 +347,7 @@ function CallDetail({ call, now, thinking }: { call: LiveCall; now: number; thin
                   {t.reply && (
                     <div className="flex items-end justify-end gap-2">
                       <div className="max-w-[80%] text-right">
-                        <p className="rounded-2xl rounded-br-md bg-brand-900 px-4 py-2.5 text-left text-sm text-white">{t.reply}</p>
+                        <p className="rounded-xl rounded-br-md bg-brand-800 px-4 py-2.5 text-left text-sm text-white">{t.reply}</p>
                         <div className="mt-1 flex flex-wrap items-center justify-end gap-1 pr-1">
                           {t.tools.map((tool, k) => (
                             <span key={k} className="rounded-full border border-line bg-card px-2 py-0.5 text-[10px] font-semibold text-ink-2">
@@ -362,7 +362,7 @@ function CallDetail({ call, now, thinking }: { call: LiveCall; now: number; thin
                           </span>
                         </div>
                       </div>
-                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-vermilion text-white">
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-800 text-gold">
                         <Bot className="h-3.5 w-3.5" aria-hidden="true" />
                       </span>
                     </div>
@@ -415,7 +415,7 @@ function CallDetail({ call, now, thinking }: { call: LiveCall; now: number; thin
             <Fact icon={Bot} label="AI status" value={live ? MODE_LABEL[mode] : "Ended"} />
           </dl>
           {call.extracted?.appointment && (
-            <p className="mt-4 rounded-xl border border-success-border bg-success-surface px-3 py-2 text-xs font-semibold text-success">
+            <p className="mt-4 rounded-lg border border-success-border bg-success-surface px-3 py-2 text-xs font-semibold text-success">
               Booked: {call.extracted.appointment}
             </p>
           )}
@@ -458,7 +458,7 @@ function CallDetail({ call, now, thinking }: { call: LiveCall; now: number; thin
 
 function Fact({ icon: Icon, label, value }: { icon: typeof Bot; label: string; value: string }) {
   return (
-    <div className="rounded-xl bg-surface-3 p-3">
+    <div className="rounded-lg bg-surface-3 p-3">
       <dt className="flex items-center gap-1.5 text-subtle">
         <Icon className="h-3.5 w-3.5" aria-hidden="true" />
         {label}

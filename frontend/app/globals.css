@@ -1,78 +1,87 @@
 @import "tailwindcss";
 
 /*
- * Team VAP Hospital palette: bottle green, bone, vermilion and cobalt. Flat colours, no gradients or glows.
- * Every text pairing below meets WCAG AA (4.5:1 or better); change a value here and every page follows.
+ * Team VAP Hospital: royal and midnight navy, with champagne gold for fine detail and burgundy kept for
+ * emergencies. No greens, no glows, no large gradients. Every text pairing meets WCAG AA (4.5:1 or better);
+ * change a value here and every screen follows. Token names are kept from the earlier palette so no screen
+ * needed rewiring: "brand" is the navy scale, "action" the royal primary, "vermilion" the gold accent.
  */
 @theme {
-  /* Brand: bottle green */
-  --color-brand-950: #0a3621;
-  --color-brand-900: #0f4a2e; /* headings, sidebar, the voice call panel */
-  --color-brand-800: #155a39; /* selected tabs and toggles */
-  --color-brand-700: #1c6a44;
-  --color-brand-500: #3d8a60; /* decoration only */
-  --color-brand-300: #a9c9b2; /* secondary text on bottle green */
-  --color-brand-200: #c9ddcd;
-  --color-brand-100: #e2e9df; /* hover and selected tints */
-  --color-brand-50: #f0f3eb;
+  /* Brand: midnight and royal navy */
+  --color-brand-950: #0b1426; /* deepest stage: the voice panel */
+  --color-brand-900: #101c35; /* midnight: navigation, headings */
+  --color-brand-800: #153b70; /* royal navy: selected states */
+  --color-brand-700: #1e4a86;
+  --color-brand-500: #5672a0; /* decoration only */
+  --color-brand-300: #a8b6cf; /* secondary text on navy */
+  --color-brand-200: #c8d2e3;
+  --color-brand-100: #e7ecf4; /* hover and selected tints */
+  --color-brand-50: #f2f5f9;
 
-  /* Main action: vermilion. Buttons use a touch deeper shade so their white labels pass 4.5:1. */
-  --color-vermilion: #e0452f; /* non-text highlights: brand tile, live dot, active marker */
-  --color-action: #dc3821;
-  --color-action-hover: #c6321e;
-  --color-action-ink: #b5371f; /* vermilion text on light backgrounds */
-  --color-action-surface: #fcede7;
-  --color-action-border: #f3c9be;
+  /* Champagne gold: fine premium detail only (markers, rules, small accents), never large surfaces */
+  --color-gold: #c6a56a;
+  --color-gold-ink: #87672c; /* gold text on light backgrounds */
+  --color-gold-surface: #f8f3e8;
+  --color-gold-border: #e7d8b8;
+  --color-vermilion: #c6a56a; /* legacy name for the gold accent: active marker, live dots, brand detail */
 
-  /* Secondary actions, links and keyboard focus: cobalt */
-  --color-cobalt: #1f4fb5;
-  --color-cobalt-hover: #1a4399;
-  --color-cobalt-surface: #e9eef8;
-  --color-cobalt-border: #c3cfea;
+  /* Main action: royal navy */
+  --color-action: #153b70;
+  --color-action-hover: #0f2d57;
+  --color-action-ink: #153b70;
+  --color-action-surface: #e9eef6;
+  --color-action-border: #c3cfe3;
 
-  /* Neutrals: bone and warm white */
-  --color-canvas: #f1ece1; /* page background (bone) */
-  --color-card: #fffdf8; /* cards (warm white) */
-  --color-surface-2: #eae4d7; /* muted panels, table headers */
-  --color-surface-3: #f7f3ea; /* quiet insets */
-  --color-line: #ddd5c5; /* borders */
-  --color-line-soft: #e9e3d7; /* dividers inside cards */
-  --color-line-strong: #c9bfac;
-  --color-ink: #1b2420; /* primary text */
-  --color-ink-2: #36413b;
-  --color-muted: #4e5952; /* secondary text */
-  --color-subtle: #5f6962; /* captions, timestamps */
-  --color-faint: #9da39b; /* decoration and dashed borders only, never text */
+  /* Secondary actions, links and keyboard focus: a lighter royal */
+  --color-cobalt: #2456a6;
+  --color-cobalt-hover: #1c4688;
+  --color-cobalt-surface: #eaf0f9;
+  --color-cobalt-border: #c6d4ec;
 
-  /* Status */
-  --color-success: #1f6b43;
-  --color-success-strong: #17573a;
-  --color-success-500: #3e8e66;
-  --color-success-tint: #d8e8da;
-  --color-success-surface: #e8f1e8;
-  --color-success-border: #bcd8c3;
+  /* Neutrals: cool off-white and white */
+  --color-canvas: #f6f7fa; /* page background */
+  --color-card: #ffffff; /* cards */
+  --color-surface-2: #eef1f6; /* muted panels, table headers */
+  --color-surface-3: #f8f9fb; /* quiet insets */
+  --color-line: #e4e8ef; /* borders */
+  --color-line-soft: #edf0f4; /* dividers inside cards */
+  --color-line-strong: #cbd2de;
+  --color-ink: #202b3c; /* primary text */
+  --color-ink-2: #39455a;
+  --color-muted: #626d80; /* secondary text */
+  --color-subtle: #5a6578; /* captions, timestamps */
+  --color-faint: #a2aab8; /* decoration and dashed borders only, never text */
 
-  --color-warning: #865611;
-  --color-warning-strong: #6b440c;
-  --color-warning-500: #c08a34;
-  --color-warning-surface: #f8eedb;
-  --color-warning-border: #e6cfa0;
+  /* Done and verified: royal blue with a check mark (no greens) */
+  --color-success: #1c4e8f;
+  --color-success-strong: #163e73;
+  --color-success-500: #5b86c5;
+  --color-success-tint: #dce6f4;
+  --color-success-surface: #ebf1f9;
+  --color-success-border: #c4d4ec;
 
-  /* Emergencies: deep red, darker than vermilion so an alarm never looks like a button */
-  --color-danger: #9e2a1f;
-  --color-danger-strong: #7f2118;
-  --color-danger-surface: #f8e7e3;
-  --color-danger-border: #e7c3bb;
+  /* Waiting and pending: muted gold */
+  --color-warning: #835f1f;
+  --color-warning-strong: #6a4c17;
+  --color-warning-500: #c6a56a;
+  --color-warning-surface: #f8f2e5;
+  --color-warning-border: #e6d5b1;
 
-  /* Information and the "recorded" step of the truth ladder: cobalt */
-  --color-info: #1f4fb5;
-  --color-info-surface: #e9eef8;
-  --color-info-border: #c3cfea;
+  /* Emergencies and critical escalations only: restrained burgundy */
+  --color-danger: #a93645;
+  --color-danger-strong: #8c2a38;
+  --color-danger-surface: #f9ebed;
+  --color-danger-border: #ebc5cb;
 
-  /* Human handoff: cobalt as well, keeping the palette to four colours */
-  --color-care: #1f4fb5;
-  --color-care-surface: #e9eef8;
-  --color-care-border: #c3cfea;
+  /* Information and the "recorded" step of the truth ladder */
+  --color-info: #2456a6;
+  --color-info-surface: #eaf0f9;
+  --color-info-border: #c6d4ec;
+
+  /* Human handoff */
+  --color-care: #2456a6;
+  --color-care-surface: #eaf0f9;
+  --color-care-border: #c6d4ec;
 }
 
 html,

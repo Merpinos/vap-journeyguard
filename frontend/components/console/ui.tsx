@@ -20,8 +20,13 @@ export function PageHeader({
   return (
     <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       <div>
-        {eyebrow && <p className="text-xs font-semibold uppercase tracking-[0.14em] text-action-ink">{eyebrow}</p>}
-        <h1 className="mt-1 text-2xl font-bold tracking-tight text-brand-900 sm:text-[28px]">{title}</h1>
+        {eyebrow && (
+          <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-gold-ink">
+            <span aria-hidden="true" className="h-px w-6 bg-gold" />
+            {eyebrow}
+          </p>
+        )}
+        <h1 className="mt-1.5 text-2xl font-semibold tracking-[-0.015em] text-brand-900 sm:text-[28px]">{title}</h1>
         {description && <p className="mt-1 max-w-2xl text-sm text-muted">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -45,7 +50,7 @@ export function Card({
   bodyClassName?: string;
 }) {
   return (
-    <section className={`rounded-2xl border border-line bg-card shadow-[0_1px_2px_rgba(27,36,32,0.05)] ${className}`}>
+    <section className={`rounded-xl border border-line bg-card shadow-[0_1px_2px_rgba(16,28,53,0.06)] ${className}`}>
       {(title || action) && (
         <header className="flex items-start justify-between gap-3 border-b border-line-soft px-5 py-4">
           <div>
@@ -80,7 +85,7 @@ export function Kpi({
     warning: "bg-warning-surface text-warning",
   }[tone];
   return (
-    <div className="rounded-2xl border border-line bg-card p-4 shadow-[0_1px_2px_rgba(27,36,32,0.05)]">
+    <div className="rounded-xl border border-line bg-card p-4 shadow-[0_1px_2px_rgba(16,28,53,0.06)]">
       <div className="flex items-center justify-between">
         <p className="text-xs font-semibold text-muted">{label}</p>
         <span className={`flex h-8 w-8 items-center justify-center rounded-lg ${tile}`}>
@@ -182,7 +187,7 @@ export function Segmented<T extends string>({
   onChange: (v: T) => void;
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex rounded-xl border border-line bg-surface-3 p-1">
+    <div role="radiogroup" aria-label={label} className="inline-flex rounded-lg border border-line bg-surface-3 p-1">
       {options.map((o) => (
         <button
           key={o.value}
@@ -220,7 +225,7 @@ export function Skeleton({ className = "" }: { className?: string }) {
 export function ErrorNote({ error }: { error: unknown }) {
   if (!error) return null;
   return (
-    <p role="alert" className="rounded-xl border border-danger-border bg-danger-surface px-4 py-3 text-sm text-danger">
+    <p role="alert" className="rounded-lg border border-danger-border bg-danger-surface px-4 py-3 text-sm text-danger">
       {error instanceof Error ? error.message : "Something went wrong loading this."}
     </p>
   );
@@ -237,13 +242,13 @@ export function SimulatedTag({ children = "Simulated" }: { children?: ReactNode 
 
 export const buttonClass = {
   primary:
-    "inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl bg-action px-4 text-sm font-semibold text-white transition hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt",
+    "inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg bg-action px-4 text-sm font-semibold text-white transition hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt",
   secondary:
-    "inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl border border-line-strong bg-card px-4 text-sm font-semibold text-ink transition hover:bg-surface-3 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt",
+    "inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg border border-line-strong bg-card px-4 text-sm font-semibold text-ink transition hover:bg-surface-3 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt",
   cobalt:
-    "inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl bg-cobalt px-4 text-sm font-semibold text-white transition hover:bg-cobalt-hover disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt",
+    "inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg bg-cobalt px-4 text-sm font-semibold text-white transition hover:bg-cobalt-hover disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt",
   danger:
-    "inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl bg-danger px-4 text-sm font-semibold text-white transition hover:bg-danger-strong disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt",
+    "inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg bg-danger px-4 text-sm font-semibold text-white transition hover:bg-danger-strong disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt",
   ghost:
     "inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-cobalt transition hover:bg-cobalt-surface focus-visible:outline-2 focus-visible:outline-cobalt",
 };
@@ -297,7 +302,7 @@ function Toast({ item, onDone }: { item: ToastItem; onDone: () => void }) {
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: 8, scale: 0.98 }}
       transition={{ duration: 0.18 }}
-      className="pointer-events-auto flex items-start gap-3 rounded-xl border border-line bg-card p-3.5 shadow-lg"
+      className="pointer-events-auto flex items-start gap-3 rounded-lg border border-line bg-card p-3.5 shadow-lg"
       role="status"
     >
       <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${color}`} aria-hidden="true" />
@@ -351,7 +356,7 @@ export function Modal({
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 16, opacity: 0 }}
             transition={{ type: "spring", stiffness: 380, damping: 32 }}
-            className={`max-h-[92vh] w-full overflow-y-auto rounded-t-2xl border border-line bg-card shadow-2xl sm:rounded-2xl ${wide ? "sm:max-w-3xl" : "sm:max-w-lg"}`}
+            className={`max-h-[92vh] w-full overflow-y-auto rounded-t-xl border border-line bg-card shadow-2xl sm:rounded-xl ${wide ? "sm:max-w-3xl" : "sm:max-w-lg"}`}
           >
             <header className="sticky top-0 z-10 flex items-center justify-between border-b border-line-soft bg-card px-5 py-4">
               <h2 className="text-base font-semibold text-ink">{title}</h2>

@@ -35,7 +35,7 @@ export function RunSetupBar({
   return (
     <section
       aria-label="Simulation Run Setup"
-      className="rounded-xl border border-line bg-card p-4 shadow-xs"
+      className="rounded-lg border border-line bg-card p-4 shadow-xs"
     >
       <div className="mb-3 flex items-center justify-between">
         <h2 className="text-base font-semibold text-brand-900">1. Run Setup</h2>

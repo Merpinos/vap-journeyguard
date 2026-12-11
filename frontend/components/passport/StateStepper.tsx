@@ -16,7 +16,7 @@ export function StateStepper({ steps, lang }: StateStepperProps) {
   return (
     <section
       aria-label={dict.journey_progress_aria}
-      className="rounded-xl border border-line bg-card p-5 shadow-sm sm:p-6"
+      className="rounded-lg border border-line bg-card p-5 shadow-sm sm:p-6"
     >
       <ol className="grid grid-cols-1 gap-4 sm:grid-cols-5">
         {steps.map((step) => {

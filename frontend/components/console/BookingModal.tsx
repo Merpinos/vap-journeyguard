@@ -119,7 +119,7 @@ export function BookingModal({
         <section>
           <h3 className="text-xs font-semibold uppercase tracking-wider text-subtle">Patient</h3>
           {patient ? (
-            <div className="mt-2 flex items-center justify-between rounded-xl border border-line bg-surface-3 px-4 py-3">
+            <div className="mt-2 flex items-center justify-between rounded-lg border border-line bg-surface-3 px-4 py-3">
               <div>
                 <p className="text-sm font-semibold text-ink">{patient.full_name}</p>
                 <p className="text-xs text-muted">{patient.patient_id}</p>
@@ -140,11 +140,11 @@ export function BookingModal({
                   value={term}
                   onChange={(e) => setTerm(e.target.value)}
                   placeholder="Name, patient ID or last 4 digits of mobile"
-                  className="h-10 w-full rounded-xl border border-line bg-card pl-9 pr-3 text-sm focus:border-cobalt focus:outline-none focus:ring-2 focus:ring-cobalt/20"
+                  className="h-10 w-full rounded-lg border border-line bg-card pl-9 pr-3 text-sm focus:border-cobalt focus:outline-none focus:ring-2 focus:ring-cobalt/20"
                 />
               </label>
               {term.trim().length >= 2 && (
-                <ul className="mt-2 divide-y divide-line-soft rounded-xl border border-line">
+                <ul className="mt-2 divide-y divide-line-soft rounded-lg border border-line">
                   {found.isLoading && <li className="p-3 text-xs text-muted">Searching…</li>}
                   {found.data?.items.length === 0 && <li className="p-3 text-xs text-muted">No patient matches “{term}”.</li>}
                   {found.data?.items.map((p: DirectoryPatient) => (
@@ -199,7 +199,7 @@ export function BookingModal({
                   setDoctorId(d.doctor_id);
                   setSlotId("");
                 }}
-                className={`flex items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition ${
+                className={`flex items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition ${
                   doctorId === d.doctor_id ? "border-brand-900 bg-brand-100" : "border-line hover:bg-surface-3"
                 }`}
               >
@@ -229,7 +229,7 @@ export function BookingModal({
                     setDay(d);
                     setSlotId("");
                   }}
-                  className={`min-w-[64px] rounded-xl border px-3 py-2 text-center transition ${
+                  className={`min-w-[64px] rounded-lg border px-3 py-2 text-center transition ${
                     day === d ? "border-brand-900 bg-brand-900 text-white" : "border-line text-ink hover:bg-surface-3"
                   }`}
                 >
@@ -242,7 +242,7 @@ export function BookingModal({
               {slots.isLoading ? (
                 <Skeleton className="h-12" />
               ) : open_slots.length === 0 ? (
-                <p className="rounded-xl bg-surface-3 px-4 py-3 text-sm text-muted">No open slots that day. Try another day.</p>
+                <p className="rounded-lg bg-surface-3 px-4 py-3 text-sm text-muted">No open slots that day. Try another day.</p>
               ) : (
                 <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Open slots">
                   {open_slots.map((s) => (
@@ -252,7 +252,7 @@ export function BookingModal({
                       role="radio"
                       aria-checked={slotId === s.slot_id}
                       onClick={() => setSlotId(s.slot_id)}
-                      className={`min-h-[40px] rounded-xl border px-4 text-sm font-semibold tabular-nums transition ${
+                      className={`min-h-[40px] rounded-lg border px-4 text-sm font-semibold tabular-nums transition ${
                         slotId === s.slot_id ? "border-action bg-action text-white" : "border-line text-ink hover:border-brand-700"
                       }`}
                     >

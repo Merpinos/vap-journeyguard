@@ -65,10 +65,10 @@ export function PassportView({
   return (
     <div className="min-h-screen bg-canvas text-ink">
       {/* Clean Patient Header (No Admin Sidebar) */}
-      <header className="sticky top-0 z-30 border-b border-line bg-card/95 px-4 py-3 backdrop-blur-md sm:px-6">
+      <header className="sticky top-0 z-30 border-b border-line bg-card px-4 py-3 sm:px-6">
         <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-vermilion text-white">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-800 text-gold ring-1 ring-gold/40">
               <ShieldCheck className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
@@ -134,7 +134,7 @@ export function PassportView({
 
       <main className="mx-auto max-w-4xl space-y-6 p-4 sm:p-6">
         {/* Warm Greeting Hero */}
-        <section className="space-y-4 rounded-2xl border border-line bg-card p-6 shadow-sm sm:p-8">
+        <section className="space-y-4 rounded-xl border border-line bg-card p-6 shadow-sm sm:p-8">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h1 className="text-2xl font-bold text-brand-900 sm:text-3xl">
               {formatMessage(dict.greeting, { name: passport.patient_first_name })}
@@ -158,7 +158,7 @@ export function PassportView({
         {/* Appointment, Report, Follow-up Cards */}
         <div className="grid grid-cols-1 items-stretch gap-5 md:grid-cols-3">
           {/* Appointment Card */}
-          <article className="flex flex-col justify-between gap-4 rounded-xl border border-line bg-card p-6 shadow-sm">
+          <article className="flex flex-col justify-between gap-4 rounded-lg border border-line bg-card p-6 shadow-sm">
             <div className="space-y-3">
               <div className="space-y-2">
                 <span
@@ -203,7 +203,7 @@ export function PassportView({
           </article>
 
           {/* Lab Report Card */}
-          <article className="flex flex-col justify-between gap-4 rounded-xl border border-line bg-card p-6 shadow-sm">
+          <article className="flex flex-col justify-between gap-4 rounded-lg border border-line bg-card p-6 shadow-sm">
             <div className="space-y-3">
               <div className="space-y-2">
                 <span
@@ -243,7 +243,7 @@ export function PassportView({
           </article>
 
           {/* Follow-up Card */}
-          <article className="flex flex-col justify-between gap-4 rounded-xl border border-line bg-card p-6 shadow-sm">
+          <article className="flex flex-col justify-between gap-4 rounded-lg border border-line bg-card p-6 shadow-sm">
             <div className="space-y-3">
               <div className="space-y-2">
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-2 px-2.5 py-1 text-xs font-semibold text-muted">
@@ -270,7 +270,7 @@ export function PassportView({
         </div>
 
         {/* Recovery Notes Collapsible Section */}
-        <details className="rounded-xl border border-line bg-card p-5 shadow-sm">
+        <details className="rounded-lg border border-line bg-card p-5 shadow-sm">
           <summary className="flex cursor-pointer items-center justify-between gap-2 rounded-md text-brand-900 font-semibold focus-visible:outline-2 focus-visible:outline-cobalt">
             <div className="flex items-center gap-2.5">
               <ShieldCheck className="h-5 w-5 text-success" aria-hidden="true" />
