@@ -865,7 +865,7 @@ class VoiceReceptionistOrchestrator:
     """
     Real-time voice-first AI hospital receptionist combining:
     - Smallest AI Pulse STT & Lightning v3.1 TTS
-    - OpenAI gpt-5-nano conversation + tool orchestration
+    - OpenAI chat model (OPENAI_CHAT_MODEL) conversation + tool orchestration
     - OpenAI text-embedding-3-small grounded hospital RAG
     - Deterministic ClinicalSafetyCircuitBreaker + JourneyGuard G1-G4 engine
     """
@@ -2736,7 +2736,12 @@ class VoiceReceptionistOrchestrator:
                 "grounded_sources": [],
                 "safety_trigger": None,
                 "ai_boundary": {
-                    "ai_components": ["Smallest Pulse STT", "OpenAI gpt-5-nano", "text-embedding-3-small RAG", "Smallest Lightning TTS"],
+                    "ai_components": [
+                        "Smallest Pulse STT",
+                        f"OpenAI {settings.OPENAI_CHAT_MODEL}",
+                        "text-embedding-3-small RAG",
+                        "Smallest Lightning TTS",
+                    ],
                     "deterministic_components": ["ClinicalSafetyCircuitBreaker", "18-State Journey Machine", "G1-G4 Guarantees"],
                 },
                 "latencies_ms": {"total_ms": round((time.perf_counter() - t_start) * 1000, 2)},
