@@ -265,3 +265,42 @@ def test_hanging_up_ends_the_call_for_staff_at_once(web_app):
         assert live_calls.view(live_calls._calls[sid])["status"] == "ENDED"
     finally:
         live_calls._calls.pop(sid, None)
+
+
+def test_front_desk_can_end_a_live_call_and_the_caller_is_told(web_app, monkeypatch):
+    from app.journeyguard.deps.auth import issue_token
+
+    client, _ = web_app
+    orch = voice.get_orchestrator()
+    monkeypatch.setattr(type(orch.speech), "is_configured", property(lambda self: False))
+    monkeypatch.setattr(voice, "FRONT_DESK_CLOSE_DELAY_S", 0.01)
+    call = _new_call(client)
+    sid = call["session_id"]
+    staff = {"Authorization": f"Bearer {issue_token(sub='desk-1', role='staff', identity_verified=True)}"}
+    try:
+        with client.websocket_connect(SOCKET) as ws:
+            ws.send_json({"token": call["token"], "greet": False})
+            _until(ws, "state", "listening")
+            live_calls.record_turn(payload={"session_id": sid, "transcript": "hello", "reply_text": "Hi"}, latencies={})
+            r = client.post(f"/api/jg/v1/voice/calls/{sid}/control", json={"action": "end"}, headers=staff)
+            assert r.status_code == 200 and r.json()["caller_told"] is True
+            frames = _until(ws, "call.ended")
+            told = [f for f in frames if f["type"] == "reply.text"][-1]
+            assert "front desk has ended this call" in told["reply_text"]
+            assert frames[-1]["reason"] == "front_desk" and frames[-1]["action"] == "end"
+        card = live_calls.view(live_calls._calls[sid])
+        assert card["status"] == "ENDED"
+        assert card["staff_actions"][-1]["action"] == "end" and card["staff_actions"][-1]["by"] == "desk-1"
+    finally:
+        live_calls._calls.pop(sid, None)
+
+
+def test_only_the_front_desk_can_control_calls_and_transfer_needs_a_held_call(web_app):
+    from app.journeyguard.deps.auth import issue_token
+
+    client, _ = web_app
+    caller = {"Authorization": f"Bearer {issue_token(sub='p', role='patient', patient_id='PAT-1001')}"}
+    staff = {"Authorization": f"Bearer {issue_token(sub='desk-1', role='staff', identity_verified=True)}"}
+    assert client.post("/api/jg/v1/voice/calls/web-x/control", json={"action": "end"}, headers=caller).status_code == 403
+    assert client.post("/api/jg/v1/voice/calls/web-x/control", json={"action": "hack"}, headers=staff).status_code == 422
+    assert client.post("/api/jg/v1/voice/calls/web-unknown/control", json={"action": "transfer"}, headers=staff).status_code == 404
