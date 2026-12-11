@@ -23,6 +23,7 @@ from app.voice_agent.knowledge_base import HospitalKnowledgeBase
 from app.voice_agent.phone_numbers import (
     ASKED_FOR_NUMBER_RE,
     PhoneCapture,
+    PhoneOutcome,
     capture_phone,
     extract_mobile,
     is_valid_indian_mobile,
@@ -309,14 +310,60 @@ def is_valid_mobile(digits: str) -> bool:
     return is_valid_indian_mobile(digits)
 
 
-def caller_said_name(st: "ConversationState", full_name: str) -> bool:
-    """A name is only usable if the caller actually said it in this call (the model must not invent one)."""
-    tokens = re.sub(r"[^a-z ]", " ", (full_name or "").lower()).split()
-    if not tokens:
+# Hindi letters as the consonant a Latin spelling uses, to compare one name written in both scripts: the caller
+# says "राहुल" (or the speech-to-text writes "Rahul") and the model passes the other. Vowels are left out: each
+# script spells them several ways. "राहुल" and "Rahul" both give "rhl".
+_DEVANAGARI_CONSONANT = {
+    "क": "k", "ख": "k", "ग": "g", "घ": "g", "ङ": "n", "च": "c", "छ": "c", "ज": "j", "झ": "j", "ञ": "n",
+    "ट": "t", "ठ": "t", "ड": "d", "ढ": "d", "ण": "n", "त": "t", "थ": "t", "द": "d", "ध": "d", "न": "n",
+    "प": "p", "फ": "f", "ब": "b", "भ": "b", "म": "m", "य": "y", "र": "r", "ल": "l", "ळ": "l", "व": "v",
+    "श": "s", "ष": "s", "स": "s", "ह": "h", "ं": "n",
+    "क़": "k", "ख़": "k", "ग़": "g", "ज़": "j", "ड़": "r", "ढ़": "r", "फ़": "f", "य़": "y",
+}
+_LATIN_SOUNDS = (("ch", "c"), ("sh", "s"), ("kh", "k"), ("gh", "g"), ("jh", "j"), ("th", "t"), ("dh", "d"),
+                 ("ph", "f"), ("bh", "b"), ("w", "v"), ("z", "j"), ("q", "k"), ("x", "ks"))
+_NAME_WORD_RE = re.compile(r"[a-z]+|[\u0900-\u0963\u0971-\u097f]+")
+
+
+def _name_words(text: str) -> list[str]:
+    """The words of a name or of what the caller said, in Latin letters or Hindi script (digits and marks dropped)."""
+    return _NAME_WORD_RE.findall((text or "").lower())
+
+
+def _is_devanagari(word: str) -> bool:
+    return bool(word) and "\u0900" <= word[0] <= "\u097f"
+
+
+def _name_skeleton(word: str) -> str:
+    """The consonants of a name word, the same for "Rahul" and "राहुल" (see _DEVANAGARI_CONSONANT)."""
+    if _is_devanagari(word):
+        out = "".join(_DEVANAGARI_CONSONANT.get(ch, "") for ch in word)
+    else:
+        w = re.sub(r"c(?!h)", "k", word)
+        for spelt, sound in _LATIN_SOUNDS:
+            w = w.replace(spelt, sound)
+        out = re.sub(r"[aeiou]", "", w)
+    return re.sub(r"(.)\1+", r"\1", out)
+
+
+def _same_name_word(a: str, b: str) -> bool:
+    """Two words of a name are the same: spelt alike, or one in each script with the same consonants."""
+    if a == b:
+        return True
+    if _is_devanagari(a) == _is_devanagari(b):
         return False
-    said = " ".join(str(m.get("content") or "") for m in st.messages if m.get("role") == "user").lower()
-    said_tokens = set(re.sub(r"[^a-z ]", " ", said).split())
-    return any(t in said_tokens for t in tokens if len(t) >= 2)
+    sk = _name_skeleton(a)
+    return len(sk) >= 2 and sk == _name_skeleton(b)
+
+
+def caller_said_name(st: "ConversationState", full_name: str) -> bool:
+    """A name is only usable if the caller actually said it in this call (the model must not invent one). It may
+    be written in Hindi script or Latin letters on either side: Hindi callers' names used to be refused."""
+    words = [w for w in _name_words(full_name) if len(w) >= 2]
+    if not words:
+        return False
+    said = set(_name_words(" ".join(str(m.get("content") or "") for m in st.messages if m.get("role") == "user")))
+    return any(any(_same_name_word(w, s) for s in said) for w in words)
 
 
 _UNVERIFIED_TOOLS = frozenset({
@@ -674,6 +721,7 @@ def take_typed_number(st: "ConversationState", phone: str) -> None:
     digits = phone[3:] if phone.startswith("+91") else ""
     if not st.spoken_phone and is_valid_mobile(digits):
         st.spoken_phone = digits
+        st.phone_verified = True  # the caller typed it themselves
 
 
 def known_number_source(st: "ConversationState") -> str | None:
@@ -829,6 +877,17 @@ class ConversationState:
     messages: list[dict[str, Any]] = field(default_factory=list)
     # A mobile number being said across pauses or turns, or read back and waiting for "yes" (in memory only).
     phone: PhoneCapture = field(default_factory=PhoneCapture)
+    # spoken_phone is the number the caller confirmed (said yes to its read-back), typed on the call page, or
+    # their caller ID; False for a number heard once and not read back. A new record is only made with a confirmed
+    # number. In memory only, like the number.
+    phone_verified: bool = False
+    # Registering a new caller. The name and the number are kept apart, so a failure on one never loses the other
+    # and the caller is asked only for what is missing; see registration_stage for the steps.
+    registration_name: str | None = None  # the name the caller gave for their new record
+    registration_status: str = "none"  # none | submitted | success | failed
+    registration_error: str | None = None  # why the last attempt failed (the API's code, or ours)
+    registration_attempts: int = 0  # calls to the registration API on this call
+    flow_stage: str = "IDLE"  # the last stage logged, so each change of stage is logged once
     # Turn bookkeeping. A turn whose reply is dropped because the caller carried on talking is answered again,
     # together with what they added; its effects on this state are undone first (see _begin_turn).
     turn_id: str = ""  # the turn being answered, or the last one answered
@@ -839,7 +898,76 @@ class ConversationState:
 
 _TURN_BOOKKEEPING = frozenset({"turn_id", "turn_open", "turn_wrote", "turn_snapshot"})
 # Phone numbers stay out of saved call state: the call-back number is saved only with a handoff, for the desk.
-_STATE_NOT_SAVED = frozenset({"spoken_phone", "callback_phone", "phone"}) | _TURN_BOOKKEEPING
+_STATE_NOT_SAVED = frozenset({"spoken_phone", "callback_phone", "phone", "phone_verified"}) | _TURN_BOOKKEEPING
+# A failed registration is retried by itself on later turns at most this many times in all; then the model decides.
+MAX_REGISTRATION_ATTEMPTS = 3
+
+
+def registration_stage(st: ConversationState) -> str:
+    """Where identifying or registering this caller has got to:
+
+    COLLECTING_PHONE -> AWAITING_PHONE_CONFIRMATION -> PHONE_CONFIRMED -> REGISTRATION_SUBMITTED
+    -> REGISTRATION_SUCCESS, with PHONE_VALIDATED for a valid number heard once (used at once only to look a
+    caller up) and REGISTRATION_FAILED when the API refused (the name and number are kept for another try).
+    A "no" to the read-back goes back to COLLECTING_PHONE; the number is replaced only by a new one confirmed.
+    The per-utterance steps (phone_extracted, phone_validated, phone_rejected) are logged as events."""
+    cap = st.phone
+    if st.registration_status == "success":
+        return "REGISTRATION_SUCCESS"
+    if st.registration_status == "submitted":
+        return "REGISTRATION_SUBMITTED"
+    if cap.pending_confirm is not None:
+        return "AWAITING_PHONE_CONFIRMATION"
+    if cap.buffer or (cap.collecting and not st.spoken_phone):
+        return "COLLECTING_PHONE"
+    if st.registration_status == "failed":
+        return "REGISTRATION_FAILED"
+    if st.spoken_phone and st.phone_verified:
+        return "PHONE_CONFIRMED"
+    if st.spoken_phone:
+        return "PHONE_VALIDATED"
+    return "IDLE"
+
+
+_LONG_DIGITS_RE = re.compile(r"\d{5,}")
+
+
+def log_flow(st: ConversationState, event: str, **details: Any) -> None:
+    """One step of capturing the caller's number or registering them, as one structured log line. A number is
+    only ever logged masked (mask_digits); any run of five or more digits that slips in is masked here too."""
+    parts = []
+    for k, v in details.items():
+        if v is None:
+            continue
+        value = _LONG_DIGITS_RE.sub(lambda m: mask_digits(m.group()), str(v))
+        parts.append(f'{k}="{value}"' if " " in value else f"{k}={value}")
+    stage = registration_stage(st)
+    logger.info("voice.flow event=%s session=%s stage=%s %s", event, st.session_id, stage, " ".join(parts))
+    if stage != st.flow_stage:
+        logger.info("voice.flow event=stage_changed session=%s from=%s to=%s", st.session_id, st.flow_stage, stage)
+        st.flow_stage = stage
+
+
+def log_phone_outcome(st: ConversationState, outcome: PhoneOutcome) -> None:
+    """The structured log lines for what one utterance did to the caller's number."""
+    masked = mask_digits(outcome.digits)
+    kind = outcome.kind
+    if kind in ("partial", "too_long"):
+        log_flow(st, "phone_extracted", complete=False, heard=masked, outcome=kind)
+    elif kind == "invalid":
+        log_flow(st, "phone_extracted", complete=True, heard=masked)
+        log_flow(st, "phone_invalid", heard=masked, reason=outcome.reason)
+    elif kind == "complete" or (kind == "confirm" and outcome.reason != "repeat"):
+        log_flow(st, "phone_extracted", complete=True, heard=masked)
+        log_flow(st, "phone_validated", phone=masked, read_back=kind == "confirm")
+    elif kind == "confirm":
+        log_flow(st, "phone_confirmation", answer="unclear", phone=masked, action="read_back_again")
+    elif kind == "confirmed":
+        log_flow(st, "phone_confirmation", answer="yes", phone=masked, verified=st.phone_verified)
+    elif kind == "rejected":
+        log_flow(st, "phone_rejected", answer="no")
+    elif kind == "unconfirmed":
+        log_flow(st, "phone_confirmation", answer="none", phone=masked, action="not_used")
 
 
 # What the caller hears when the front desk acts on their call from the console. The desk rings them back.
@@ -1245,56 +1373,7 @@ class VoiceReceptionistOrchestrator:
                     "already_registered": True,
                     "message": "This caller already has a patient record for this call; do not register again. Continue with their request.",
                 }
-            full_name = str(args.get("full_name") or "").strip()
-            if not caller_said_name(st, full_name):
-                logger.info("registration.refused session=%s code=NAME_REQUIRED", st.session_id)
-                return {
-                    "error": True,
-                    "code": "NAME_REQUIRED",
-                    "message": "Ask the caller for their full name; register only with the name they actually said.",
-                }
-            phone = self._normalize_phone(str(args.get("phone") or ""))
-            if not is_valid_mobile(phone):
-                phone = st.spoken_phone or ""
-            if not is_valid_mobile(phone):
-                logger.info(
-                    "registration.refused session=%s code=PHONE_REQUIRED captured=%s phone_status=%s",
-                    st.session_id, mask_digits(phone), st.phone.status,
-                )
-                return {
-                    "error": True,
-                    "code": "PHONE_REQUIRED",
-                    "message": "Ask the caller for their 10-digit mobile number before registering.",
-                }
-            r = await api_client.post(
-                "/api/jg/v1/patients/register",
-                json={
-                    "full_name": full_name,
-                    "phone": phone,
-                    # The detected language, not the model's guess: values like "hi-IN" were rejected by the
-                    # API, and the caller was then asked to choose a language code.
-                    "language": st.language if st.language in ("en", "hi", "hinglish") else "en",
-                    "is_synthetic": True,
-                },
-                headers=headers,
-            )
-            data = r.json()
-            if r.status_code >= 400:
-                logger.warning(
-                    "registration.failed session=%s status=%s code=%s phone=%s",
-                    st.session_id, r.status_code, (data or {}).get("code") if isinstance(data, dict) else "-",
-                    mask_digits(phone),
-                )
-            if r.status_code < 400:
-                logger.info("registration.ok session=%s patient=%s phone=%s", st.session_id, data.get("patient_id"),
-                            mask_digits(phone))
-                st.patient_id = data.get("patient_id")
-                st.caller_name = full_name
-                st.memory_checked = True  # a brand-new record has no earlier calls
-                st.identity_verified = True
-                st.journey_id = data.get("journey_id")
-                st.journey_code = data.get("journey_code")
-            return data
+            return await self._register_new_patient(api_client, headers, args, st)
 
         if name == "get_patient_context":
             pid = str(st.patient_id)
@@ -1812,13 +1891,142 @@ class VoiceReceptionistOrchestrator:
     def _normalize_phone(raw: str) -> str:
         return _DIGITS_RE.sub("", raw or "")[-10:]
 
+    async def _register_new_patient(
+        self, api_client: httpx.AsyncClient, headers: dict[str, str], args: dict[str, Any], st: ConversationState
+    ) -> dict[str, Any]:
+        """Make the new caller's patient record with the name they said and the number they confirmed.
+
+        The number always comes from what the caller confirmed (st.spoken_phone), never from the model, which only
+        ever sees [REDACTED_PHONE]: any digits it passes would be made up. The name and the number are checked
+        separately; whatever is already known is kept, and the reply tells the model exactly what is missing, so
+        the caller is never asked again for something they already gave. A refusal from the API keeps both, and its
+        real reason goes back to the model and into the logs."""
+        name_arg = str(args.get("full_name") or "").strip()
+        if caller_said_name(st, name_arg):
+            st.registration_name = name_arg
+        full_name = st.registration_name or ""
+        phone = st.spoken_phone or ""
+        have_phone = is_valid_mobile(phone) and st.phone_verified
+        missing = []
+        if not full_name:
+            missing.append("NAME_REQUIRED")
+        if st.phone.pending_confirm is None and phone and is_valid_mobile(phone) and not st.phone_verified:
+            # Heard once and never read back: read it back now (Vaani says it after this turn), then register.
+            st.phone.pending_confirm, st.phone.status = phone, "pending_confirm"
+            missing.append("PHONE_NOT_CONFIRMED")
+        elif st.phone.pending_confirm is not None:
+            missing.append("PHONE_NOT_CONFIRMED")
+        elif not have_phone:
+            missing.append("PHONE_REQUIRED")
+        log_flow(
+            st, "registration_check", name_given=bool(full_name), name_from_model=bool(name_arg),
+            phone=mask_digits(phone), phone_verified=st.phone_verified, missing=",".join(missing) or "-",
+        )
+        if missing:
+            if "PHONE_NOT_CONFIRMED" in missing:
+                code = "PHONE_NOT_CONFIRMED"  # the read-back comes first; the name is asked for after it
+            elif len(missing) == 2:
+                code = "NAME_AND_PHONE_REQUIRED"
+            else:
+                code = missing[0]
+            st.registration_error = code
+            ask = {
+                "NAME_REQUIRED": "Ask only for the caller's full name (their mobile number is already captured; never "
+                                 "ask for it again). Register only with the name they actually say.",
+                "PHONE_REQUIRED": "Ask only for the caller's 10-digit mobile number (their name is already noted; do "
+                                  "not ask for it again).",
+                "PHONE_NOT_CONFIRMED": "The caller's number is being read back to them for a yes or no; do not ask "
+                                       "for a new number.",
+                "NAME_AND_PHONE_REQUIRED": "Ask for the caller's full name and their 10-digit mobile number.",
+            }[code]
+            return {
+                "error": True,
+                "code": code,
+                "name_received": bool(full_name),
+                "phone_received": have_phone,
+                "message": ask,
+            }
+
+        payload = {
+            "full_name": full_name,
+            "phone": phone,  # the confirmed number: a string of exactly 10 digits, as the caller said it
+            # The detected language, not the model's guess: values like "hi-IN" were rejected by the API, and the
+            # caller was then asked to choose a language code.
+            "language": st.language if st.language in ("en", "hi", "hinglish") else "en",
+            "is_synthetic": True,
+        }
+        st.registration_status = "submitted"
+        st.registration_attempts += 1
+        log_flow(st, "registration_attempt", attempt=st.registration_attempts, phone=mask_digits(phone),
+                 language=payload["language"], fields=",".join(payload))
+        try:
+            r = await api_client.post("/api/jg/v1/patients/register", json=payload, headers=headers)
+        except httpx.HTTPError as exc:
+            st.registration_status, st.registration_error = "failed", "REGISTRATION_UNREACHABLE"
+            log_flow(st, "registration_response", ok=False, status="-", code="REGISTRATION_UNREACHABLE",
+                     error=type(exc).__name__, phone=mask_digits(phone))
+            return {
+                "error": True,
+                "code": "REGISTRATION_UNREACHABLE",
+                "name_received": True,
+                "phone_received": True,
+                "message": "The registration system did not answer. Their name and number are kept: do not ask for them "
+                           "again. Apologise, and offer to try again or to connect them to the front desk.",
+            }
+        try:
+            data = r.json()
+        except ValueError:
+            data = {}
+        data = data if isinstance(data, dict) else {"result": data}
+        if r.status_code >= 400:
+            code, detail = self._api_error(r.status_code, data)
+            st.registration_status, st.registration_error = "failed", code
+            log_flow(st, "registration_response", ok=False, status=r.status_code, code=code, detail=detail,
+                     phone=mask_digits(phone))
+            return {
+                "error": True,
+                "code": code,
+                "status": r.status_code,
+                "detail": detail,
+                "name_received": True,
+                "phone_received": True,
+                "message": "The registration system refused this record (see code and detail). Their name and number "
+                           "are kept: do not ask for them again unless the detail says one of them is wrong. Tell the "
+                           "caller briefly that registration did not go through, and offer the front desk.",
+            }
+        st.registration_status, st.registration_error = "success", None
+        st.patient_id = data.get("patient_id")
+        st.caller_name = full_name
+        st.memory_checked = True  # a brand-new record has no earlier calls
+        st.identity_verified = True
+        st.journey_id = data.get("journey_id")
+        st.journey_code = data.get("journey_code")
+        log_flow(st, "registration_response", ok=True, status=r.status_code, patient=data.get("patient_id"),
+                 phone=mask_digits(phone))
+        return data
+
+    @staticmethod
+    def _api_error(status: int, data: dict[str, Any]) -> tuple[str, str]:
+        """The API's own reason for refusing a request, safe to log: its error code, and for a validation error
+        which fields failed and why (never their values)."""
+        detail = data.get("detail")
+        if isinstance(detail, list):  # FastAPI validation: [{"loc": [...], "msg": ..., "type": ...}]
+            fields_wrong = ";".join(
+                f"{'.'.join(str(x) for x in (d.get('loc') or [])[1:]) or '-'}:{d.get('type') or d.get('msg')}"
+                for d in detail if isinstance(d, dict)
+            )
+            return "VALIDATION_ERROR", fields_wrong[:300]
+        if isinstance(detail, dict):
+            return str(detail.get("code") or f"HTTP_{status}"), str(detail.get("message") or "")[:300]
+        code = str(data.get("code") or data.get("error_code") or f"HTTP_{status}")
+        return code, str(detail or data.get("message") or "")[:300]
+
     @staticmethod
     def _names_match(spoken: str, registered: str) -> bool:
-        a = re.sub(r"[^a-z ]", "", (spoken or "").lower()).split()
-        b = re.sub(r"[^a-z ]", "", (registered or "").lower()).split()
+        a, b = _name_words(spoken), _name_words(registered)
         if not a or not b:
             return False
-        if a[0] == b[0]:
+        if _same_name_word(a[0], b[0]):  # a name registered in Hindi script can be said in Latin letters, and back
             return True
         return difflib.SequenceMatcher(None, " ".join(a), " ".join(b)).ratio() >= 0.75
 
@@ -1844,9 +2052,8 @@ class VoiceReceptionistOrchestrator:
                 "message": "Ask for the caller's full name. If they are new, register them with register_new_patient instead.",
             }
         st.verify_attempts += 1
-        phone = self._normalize_phone(str(args.get("phone") or ""))
-        if len(phone) != 10 and st.spoken_phone:
-            phone = st.spoken_phone
+        # The number the caller gave first: the model sees only [REDACTED_PHONE], so digits it passes are made up.
+        phone = st.spoken_phone or self._normalize_phone(str(args.get("phone") or ""))
         if len(phone) != 10:
             return {"verified": False, "code": "INVALID_PHONE", "message": "Ask the caller to repeat their 10-digit registered phone number."}
 
@@ -2037,12 +2244,23 @@ class VoiceReceptionistOrchestrator:
         )
         spoken_phone = phone.digits if phone.kind in ("complete", "confirmed") else None
         if spoken_phone:
+            # Confirmed by the caller, or heard once (verified only if it is the number they already confirmed).
+            # The number is kept as the caller said it, a 10-digit string, until another one replaces it.
+            same = spoken_phone == st.spoken_phone
+            st.phone_verified = phone.kind == "confirmed" or (same and st.phone_verified)
+            if not same and st.registration_status == "failed":
+                st.registration_status, st.registration_error = "none", None  # a new number: try again with it
             st.spoken_phone = spoken_phone
         if phone.kind != "none":
-            logger.info(
-                "phone.capture session=%s outcome=%s heard=%s reason=%s",
-                st.session_id, phone.kind, mask_digits(phone.digits), phone.reason or "-",
-            )
+            log_phone_outcome(st, phone)
+        if (
+            new_caller and phone.kind == "none" and st.spoken_phone and not st.phone_verified
+            and not st.identity_verified and st.phone.pending_confirm is None and not st.phone.buffer
+        ):
+            # A number heard once (to look the caller up) is about to make a new record: read it back first.
+            st.phone.pending_confirm, st.phone.status = st.spoken_phone, "pending_confirm"
+            phone = PhoneOutcome("confirm", st.spoken_phone)
+            log_flow(st, "phone_validated", phone=mask_digits(st.spoken_phone), read_back=True, why="new_record")
         said = private_text(st, transcript)
         st.last_utterance = said
         if has_time_preference(transcript):
@@ -2138,7 +2356,12 @@ class VoiceReceptionistOrchestrator:
                     or bool(_FIRST_AVAILABLE_RE.search(transcript))
                 )
             )
-            force_register = says_new and bool(st.spoken_phone) and not st.identity_verified
+            # A new caller whose number is confirmed is registered on this turn: never asked for it again. After
+            # a failed attempt it is retried on later turns, a few times at most.
+            force_register = (
+                says_new and bool(st.spoken_phone) and st.phone_verified and not st.identity_verified
+                and st.registration_attempts < MAX_REGISTRATION_ATTEMPTS
+            )
             if not (force_verify or force_register):
                 identify = identify_on_this_turn(st, transcript, last_reply)
                 force_verify = identify == "verify_caller"
@@ -2341,6 +2564,10 @@ class VoiceReceptionistOrchestrator:
                 if handoff_this_turn
                 else "Sorry, I could not complete that just now. Could you say it once more, or shall I connect you to the front desk?"
             )
+            if st.phone.pending_confirm is not None and not st.identity_verified:
+                # Registration needs the number confirmed first and put it up for a read-back. The model only sees
+                # [REDACTED_PHONE] and cannot read it out, so Vaani says the read-back herself.
+                reply_text = phone_prompt(PhoneOutcome("confirm", st.phone.pending_confirm), bridge_lang) or reply_text
 
             reply_text = self._check_confirmation_facts(
                 reply_text, st=st, transcript=transcript, tool_calls=tool_calls_log, kb_hits=kb_hits, lang=bridge_lang
@@ -2351,7 +2578,11 @@ class VoiceReceptionistOrchestrator:
                     "T-PENDING-VERIFY", {}, verified=False, language=bridge_lang, strict=False
                 )[0]
 
-            st.messages.append({"role": "assistant", "content": reply_text})
+            # A read-back said in place of the model's reply is kept in the history with the number hidden.
+            st.messages.append({
+                "role": "assistant",
+                "content": private_text(st, reply_text) if st.phone.pending_confirm is not None else reply_text,
+            })
         else:
             reply_text, tool_calls_log, grounded_sources = await self._deterministic_fallback_turn(
                 transcript,
