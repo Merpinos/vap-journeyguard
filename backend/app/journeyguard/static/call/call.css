@@ -1,32 +1,31 @@
-/* Team VAP Hospital palette (same values as the staff console): bottle green, bone, vermilion and cobalt. */
+/* Team VAP Hospital palette (same values as the staff console): royal and midnight navy, champagne gold, burgundy for emergencies. */
 :root {
-  --green: #0f4a2e; /* brand */
-  --green-100: #e2e9df;
-  --green-50: #f0f3eb;
-  --vermilion: #e0452f; /* highlights */
-  --action: #dc3821; /* the main button; its white label passes 4.5:1 */
-  --action-hover: #c6321e;
-  --cobalt: #1f4fb5; /* links, focus, secondary buttons */
-  --cobalt-hover: #1a4399;
-  --cobalt-surface: #e9eef8;
-  --cobalt-border: #c3cfea;
-  --danger: #9e2a1f; /* emergencies and hanging up */
-  --danger-dark: #7f2118;
-  --danger-surface: #f8e7e3;
-  --danger-border: #e7c3bb;
-  --warn-ink: #6b440c;
-  --warn-surface: #f8eedb;
-  --warn-border: #e6cfa0;
-  --ink: #1b2420;
-  --ink-2: #36413b;
-  --muted: #4e5952;
-  --subtle: #5f6962;
-  --line: #ddd5c5;
-  --line-soft: #e9e3d7;
-  --surface-2: #eae4d7;
-  --bone: #f1ece1;
-  --card: #fffdf8;
-  --level: 0;
+  --navy: #153b70; /* brand: royal navy */
+  --navy-100: #e7ecf4;
+  --navy-50: #f2f5f9;
+  --vermilion: #c6a56a; /* the gold accent (name kept) */
+  --action: #153b70; /* the main button; its white label passes 4.5:1 */
+  --action-hover: #0f2d57;
+  --cobalt: #2456a6; /* links, focus, secondary buttons */
+  --cobalt-hover: #1c4688;
+  --cobalt-surface: #eaf0f9;
+  --cobalt-border: #c6d4ec;
+  --danger: #a93645; /* emergencies and hanging up: burgundy */
+  --danger-dark: #8c2a38;
+  --danger-surface: #f9ebed;
+  --danger-border: #ebc5cb;
+  --warn-ink: #6a4c17;
+  --warn-surface: #f8f2e5;
+  --warn-border: #e6d5b1;
+  --ink: #202b3c;
+  --ink-2: #39455a;
+  --muted: #626d80;
+  --subtle: #5a6578;
+  --line: #e4e8ef;
+  --line-soft: #edf0f4;
+  --surface-2: #eef1f6;
+  --bone: #f6f7fa; /* page background (name kept) */
+  --card: #ffffff;
 }
 
 * { box-sizing: border-box; }
@@ -59,48 +58,57 @@ body {
 .hospital { margin: 0; font-size: 16px; font-weight: 700; }
 .sub { margin: 0; font-size: 13px; color: var(--muted); }
 .timer {
+  display: flex;
+  align-items: center;
+  gap: 7px;
   margin: 0;
   padding: 4px 12px;
   border-radius: 999px;
-  background: var(--green-50);
+  background: var(--navy-50);
   font-size: 14px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
 /* Receptionist */
-.agent { padding: 8px 0 4px; text-align: center; }
-.avatar { position: relative; width: 116px; height: 116px; margin: 8px auto 14px; }
+section.agent { padding: 8px 0 4px; text-align: center; }
+/* Vaani's voice orb: the canvas draws a living ring that moves with her voice and the caller's (see call.js). */
+.avatar { position: relative; width: 200px; height: 200px; margin: -10px auto -4px; }
+.avatar .aura { position: absolute; inset: 0; width: 100%; height: 100%; }
 .avatar .face {
   position: absolute;
-  inset: 0;
+  top: 50%;
+  left: 50%;
   display: grid;
+  width: 92px;
+  height: 92px;
+  margin: -46px 0 0 -46px;
   place-items: center;
   border-radius: 50%;
-  background: var(--green);
-  box-shadow: 0 6px 16px rgba(15, 74, 46, 0.16);
+  background: var(--navy);
+  box-shadow: 0 8px 22px rgba(16, 28, 53, 0.18);
   color: #fff;
-  font-size: 46px;
-  font-weight: 700;
+  font-size: 38px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  transition: background-color 300ms ease;
+  will-change: transform;
 }
-.avatar .halo {
+.avatar .face::after {
+  content: "";
   position: absolute;
-  inset: -12px;
+  inset: 5px;
+  border: 1px solid rgba(198, 165, 106, 0.6); /* a fine gold ring */
   border-radius: 50%;
-  background: rgba(15, 74, 46, 0.08);
-  transform: scale(calc(1 + var(--level) * 0.32));
-  transition: transform 90ms linear, background-color 200ms ease;
 }
-.avatar[data-state="listening"] .halo { background: rgba(15, 74, 46, 0.14); }
-.avatar[data-state="speaking"] .halo { background: rgba(224, 69, 47, 0.2); }
-.avatar[data-state="muted"] .halo { background: rgba(95, 105, 98, 0.14); }
-.avatar[data-state="thinking"] .halo { animation: breathe 1.4s ease-in-out infinite; }
-.avatar[data-state="connecting"] .halo { animation: breathe 1s ease-in-out infinite; }
-@keyframes breathe {
-  0%, 100% { transform: scale(1); opacity: 0.7; }
-  50% { transform: scale(1.14); opacity: 1; }
-}
-.agent h1 { margin: 0; color: var(--green); font-size: 26px; }
+.avatar[data-state="speaking"] .face::after { border-color: rgba(198, 165, 106, 1); }
+.avatar .face::after { transition: border-color 300ms ease; }
+.avatar[data-state="muted"] .face { background: var(--subtle); }
+/* During a call the orb is a little smaller, so the conversation has room on short phones. */
+.phone[data-view="live"] .avatar { width: 160px; height: 160px; margin: -12px auto -6px; }
+.phone[data-view="live"] .avatar .face { width: 74px; height: 74px; margin: -37px 0 0 -37px; font-size: 30px; }
+.phone[data-view="live"] .role { display: none; }
+.agent h1 { margin: 0; color: var(--navy); font-size: 26px; }
 .role { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
 .status { min-height: 1.4em; margin: 10px 0 0; color: var(--cobalt); font-weight: 600; }
 
@@ -122,7 +130,7 @@ body {
 .seg label { position: relative; }
 .seg input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
 .seg span { display: block; padding: 11px 4px; border-radius: 10px; color: var(--ink-2); font-size: 15px; font-weight: 600; text-align: center; }
-.seg input:checked + span { background: var(--card); color: var(--green); box-shadow: 0 1px 2px rgba(27, 36, 32, 0.12); }
+.seg input:checked + span { background: var(--card); color: var(--navy); box-shadow: 0 1px 2px rgba(16, 28, 53, 0.12); }
 .seg input:focus-visible + span { outline: 2px solid var(--cobalt); outline-offset: 2px; }
 .optional { color: var(--subtle); font-weight: 400; }
 .field input {
@@ -151,7 +159,7 @@ body {
   border: 0;
   border-radius: 999px;
   background: var(--action);
-  box-shadow: 0 1px 2px rgba(27, 36, 32, 0.12);
+  box-shadow: 0 1px 2px rgba(16, 28, 53, 0.12);
   color: #fff;
   font: inherit;
   font-size: 18px;
@@ -192,10 +200,36 @@ body {
   list-style: none;
   overscroll-behavior: contain;
 }
+.timer::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--cobalt);
+  animation: on-air 1.6s ease-in-out infinite;
+}
+@keyframes on-air {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+
+.captions li { animation: rise 240ms ease-out; }
+@keyframes rise {
+  from { opacity: 0; transform: translateY(6px); }
+}
 .captions li { max-width: 86%; padding: 10px 12px; border-radius: 16px; font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
 .captions .who { display: block; margin-bottom: 2px; font-size: 11px; font-weight: 700; letter-spacing: 0.05em; opacity: 0.7; text-transform: uppercase; }
-.captions .agent { align-self: flex-start; border-bottom-left-radius: 6px; background: var(--green-100); }
+.captions .agent { align-self: flex-start; border-bottom-left-radius: 6px; background: var(--navy-100); }
 .captions .you { align-self: flex-end; border-bottom-right-radius: 6px; background: var(--surface-2); }
+/* "Vaani is thinking": three dots in her bubble until the reply arrives. */
+.captions .pending { display: flex; gap: 5px; padding: 14px 16px; }
+.captions .pending i { width: 7px; height: 7px; border-radius: 50%; background: var(--navy); animation: dot 1.2s ease-in-out infinite; }
+.captions .pending i:nth-child(2) { animation-delay: 0.15s; }
+.captions .pending i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes dot {
+  0%, 60%, 100% { opacity: 0.3; transform: translateY(0); }
+  30% { opacity: 0.9; transform: translateY(-3px); }
+}
 .captions .system { align-self: center; max-width: 100%; padding: 2px 8px; color: var(--subtle); font-size: 13px; text-align: center; }
 
 .type { display: flex; gap: 8px; }
@@ -208,7 +242,7 @@ body {
 .round { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: var(--ink-2); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .round svg { box-sizing: content-box; width: 30px; height: 30px; padding: 17px; border-radius: 50%; }
 .mute svg { background: var(--surface-2); fill: var(--ink-2); }
-.mute[aria-pressed="true"] svg { background: var(--green); fill: #fff; }
+.mute[aria-pressed="true"] svg { background: var(--navy); fill: #fff; }
 .end svg { background: var(--danger); fill: #fff; }
 .round:focus-visible { outline: none; }
 .round:focus-visible svg { outline: 3px solid var(--cobalt); outline-offset: 3px; }
@@ -241,11 +275,10 @@ body {
     border: 1px solid var(--line-soft);
     border-radius: 28px;
     background: var(--card);
-    box-shadow: 0 12px 40px rgba(27, 36, 32, 0.07);
+    box-shadow: 0 12px 40px rgba(16, 28, 53, 0.07);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
-  .avatar .halo { transform: none; }
 }
