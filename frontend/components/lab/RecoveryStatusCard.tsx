@@ -18,7 +18,7 @@ export function RecoveryStatusCard({
   return (
     <section
       aria-label="Recovery Status"
-      className="rounded-xl border border-line bg-card p-4 shadow-xs"
+      className="rounded-lg border border-line bg-card p-4 shadow-xs"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-base font-semibold text-brand-900">Engine & Truth Status</h2>

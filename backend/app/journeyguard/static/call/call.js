@@ -153,7 +153,9 @@
       this.analyser = ctx.createAnalyser();
       this.analyser.fftSize = 512;
       this.analyser.connect(ctx.destination);
+      this.analyser.smoothingTimeConstant = 0.7;
       this.samples = new Float32Array(this.analyser.fftSize);
+      this.freq = new Uint8Array(this.analyser.frequencyBinCount);
     }
 
     enqueue(b64) {
@@ -199,6 +201,12 @@
       if (!this.active || !this.analyser.getFloatTimeDomainData) return 0;
       this.analyser.getFloatTimeDomainData(this.samples);
       return rms(this.samples);
+    }
+
+    spectrum() {
+      if (!this.active || !this.analyser.getByteFrequencyData) return null;
+      this.analyser.getByteFrequencyData(this.freq);
+      return this.freq;
     }
 
     stop() {
@@ -248,7 +256,7 @@
         preRoll: Math.ceil(380 / ms),
         onset: Math.ceil(120 / ms),
         onsetOverAgent: Math.ceil(200 / ms),
-        endSilence: Math.ceil(720 / ms),
+        endSilence: Math.ceil(END_SILENCE_MS / ms),
         minSpeech: Math.ceil(300 / ms),
         maxFrames: Math.ceil(18000 / ms),
       };
@@ -356,6 +364,10 @@
     return picked && LANGUAGES.includes(picked.value) ? picked.value : "hinglish";
   }
 
+  // Speech is sent in segments cut at this much silence. The server decides when the caller has finished their
+  // turn (a pause to think, or a mobile number said in parts, is not the end of it) and joins the segments.
+  const END_SILENCE_MS = 1000;
+
   function newTurnId(c) {
     c.turnSeq += 1;
     return `w${Date.now().toString(36)}${c.turnSeq}`;
@@ -438,7 +450,6 @@
       startedAt: 0,
       timerId: 0,
       pingId: 0,
-      meterId: 0,
       wakeLock: null,
       muted: false,
       ending: false,
@@ -447,6 +458,8 @@
       waitingForMic: false,
       serverState: "listening",
       userSpeaking: false,
+      pausing: false,
+      heard: new Map(),
       lastAudioTurn: null,
       dropped: new Set(),
       endReason: "",
@@ -501,6 +514,7 @@
         speechStart: (overAgent) => onSpeechStart(c, overAgent),
         speechEnd: () => {
           c.userSpeaking = false;
+          send(c, { type: "speech.end" }); // too short to send: the server stops waiting for it
           render();
         },
         utterance: (b64) => sendUtterance(c, b64),
@@ -516,7 +530,6 @@
     if (!c.mic) showNotice(mic.problem || "The microphone could not start. You can type below.");
     openSocket(c, true);
     keepAwake(c);
-    c.meterId = requestAnimationFrame(() => meter(c));
   }
 
   function openSocket(c, greet) {
@@ -562,12 +575,15 @@
         break;
       case "state":
         c.serverState = ev.state || "listening";
+        c.pausing = c.serverState === "listening" && Boolean(ev.pause);
+        if (c.serverState === "transcribing" || c.serverState === "thinking") c.replyShown = false;
         render();
         break;
       case "stt.final":
-        if (ev.transcript) caption("you", ev.transcript);
+        if (ev.transcript) heardCaption(c, ev.turn_id, ev.transcript);
         break;
       case "reply.text":
+        c.replyShown = true;
         if (ev.reply_text) caption("agent", ev.reply_text);
         if (ev.handoff) showHandoff(c);
         if (ev.emergency) ui.emergency.hidden = false;
@@ -589,6 +605,7 @@
         break;
       case "call.ended":
         c.endReason = ev.reason || "ended";
+        c.endMessage = ev.message || "";
         break;
       case "call.rejected":
         c.rejected = ev.message || "All our lines are busy. Please try again in a few minutes.";
@@ -601,12 +618,16 @@
   /** The caller started talking. Over Vaani's reply, that is a barge-in: stop her at once. */
   function onSpeechStart(c, overAgent) {
     c.userSpeaking = true;
+    c.pausing = false;
     if (overAgent || c.player.active) cutReply(c, true);
+    else send(c, { type: "speech.start" }); // Vaani holds a reply she has not started while the caller speaks
     render();
   }
 
+  /** Stop Vaani's audio. Over her reply, the rest of that turn's audio is dropped; over only her "one moment",
+   * the reply is kept: the server holds it, and answers it together with what the caller is adding. */
   function cutReply(c, tellServer) {
-    if (c.lastAudioTurn) c.dropped.add(c.lastAudioTurn);
+    if (c.lastAudioTurn && c.replyShown) c.dropped.add(c.lastAudioTurn);
     c.player.stop();
     if (tellServer) send(c, { type: "interrupt" });
   }
@@ -614,9 +635,29 @@
   function sendUtterance(c, b64) {
     c.userSpeaking = false;
     if (c.player.active) cutReply(c, false);
-    send(c, { type: "audio_utterance", audio_wav_b64: b64, turn_id: newTurnId(c), language_hint: c.language });
-    c.serverState = "thinking";
+    send(c, {
+      type: "audio_utterance",
+      audio_wav_b64: b64,
+      turn_id: newTurnId(c),
+      language_hint: c.language,
+      end_silence_ms: END_SILENCE_MS,
+    });
     render();
+  }
+
+  /** What the caller said this turn. A turn said in parts arrives again, longer, under the same id: one line. */
+  function heardCaption(c, turnId, text) {
+    const known = turnId && c.heard.get(turnId);
+    if (known && known.isConnected) {
+      known.lastChild.textContent = text;
+      ui.captions.scrollTop = ui.captions.scrollHeight;
+      return;
+    }
+    const item = caption("you", text);
+    if (turnId) {
+      c.heard.set(turnId, item);
+      if (c.heard.size > 40) c.heard.delete(c.heard.keys().next().value);
+    }
   }
 
   function onSocketClosed(c, e) {
@@ -634,7 +675,8 @@
     if (c.endReason) {
       finish(c, c.endReason === "idle"
         ? "The call ended after a few quiet minutes."
-        : c.endReason === "time_limit" ? "The call reached its time limit." : "");
+        : c.endReason === "time_limit" ? "The call reached its time limit."
+        : c.endReason === "front_desk" ? c.endMessage : "");
       return;
     }
     if (e && e.code === 4401) {
@@ -685,7 +727,6 @@
   function teardown(c) {
     clearInterval(c.timerId);
     clearInterval(c.pingId);
-    cancelAnimationFrame(c.meterId);
     if (c.mic) c.mic.stop();
     if (c.player) c.player.stop();
     if (c.ws) {
@@ -695,7 +736,173 @@
     if (c.wakeLock) c.wakeLock.release().catch(() => {});
     if (c.ctx && c.ctx.state !== "closed") c.ctx.close().catch(() => {});
     ui.timer.hidden = true;
-    ui.avatar.style.setProperty("--level", "0");
+  }
+
+  /* ---------- Vaani's voice orb ---------- */
+
+  /**
+   * A living ring around Vaani's mark. It breathes while she waits, swells with the caller's voice while she
+   * listens, takes the shape of her own voice (its frequency spectrum) while she speaks, and a gold arc circles
+   * while she thinks. Every change eases in, so it never jumps. With reduced motion it holds still and shows only
+   * the state's colour and how loud the voice is.
+   */
+  const ORB_STATES = {
+    idle: { amp: 5, gain: 0, spec: 0, speed: 0.45, alpha: 0.42, fill: 0.06, motes: 0.55, colors: [[21, 59, 112], [36, 86, 166], [198, 165, 106]] },
+    connecting: { amp: 3, gain: 0, spec: 0, speed: 0.7, alpha: 0.3, fill: 0.05, motes: 0.35, colors: [[21, 59, 112], [36, 86, 166], [36, 86, 166]] },
+    listening: { amp: 5, gain: 30, spec: 0, speed: 1, alpha: 0.58, fill: 0.07, motes: 0.6, colors: [[21, 59, 112], [36, 86, 166], [86, 114, 160]] },
+    thinking: { amp: 4, gain: 0, spec: 0, speed: 0.6, alpha: 0.36, fill: 0.06, motes: 0.45, colors: [[21, 59, 112], [36, 86, 166], [198, 165, 106]] },
+    speaking: { amp: 5, gain: 10, spec: 22, speed: 1.4, alpha: 0.8, fill: 0.09, motes: 0.85, colors: [[179, 137, 60], [43, 87, 151], [198, 165, 106]] },
+    muted: { amp: 1, gain: 0, spec: 0, speed: 0.1, alpha: 0.34, fill: 0.03, motes: 0.15, colors: [[98, 109, 128], [98, 109, 128], [162, 170, 184]] },
+  };
+  const BANDS = 16;
+  // A few points of light drifting around the rings: orbit radius, speed (radians a second), size, start angle.
+  const MOTES = [
+    [62, 0.32, 1.6, 0.2], [70, -0.22, 1.3, 1.4], [79, 0.18, 2, 2.3], [86, -0.14, 1.4, 3.1], [66, 0.27, 1.2, 4],
+    [74, -0.3, 1.7, 4.8], [83, 0.2, 1.3, 5.6], [90, -0.11, 1.8, 0.9], [76, 0.24, 1.2, 3.7],
+  ];
+  const STILL = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
+
+  /** What the orb hears: Vaani while she speaks, otherwise the caller's microphone. */
+  function voiceInput() {
+    const c = call;
+    if (!c || !c.player) return { level: 0, spectrum: null };
+    if (c.player.active) return { level: Math.min(1, c.player.level() * 5), spectrum: c.player.spectrum() };
+    if (c.mic && !c.muted) return { level: c.mic.level, spectrum: null };
+    return { level: 0, spectrum: null };
+  }
+
+  function startOrb(canvas, face, avatar) {
+    const g = canvas.getContext && canvas.getContext("2d");
+    if (!g) return;
+    const bands = new Float32Array(BANDS);
+    const shape = new Float32Array(BANDS); // bands blended with their neighbours, so the outline flows
+    const cur = { ...ORB_STATES.idle, colors: ORB_STATES.idle.colors.map((rgb) => rgb.slice()), arc: 0, sweep: 0 };
+    let size = 0;
+    let level = 0;
+    let t = 0;
+    let spin = 0;
+    let last = performance.now();
+
+    const rgba = (rgb, a) => `rgba(${rgb[0] | 0}, ${rgb[1] | 0}, ${rgb[2] | 0}, ${a.toFixed(3)})`;
+
+    // Voice energy by angle: low pitches swell the bottom of the ring, high ones the top, mirrored left and right.
+    function spectral(angle) {
+      const u = 1 - Math.abs(Math.atan2(Math.sin(angle), Math.cos(angle))) / Math.PI;
+      const x = u * (BANDS - 1);
+      const i = Math.floor(x);
+      const f = (1 - Math.cos((x - i) * Math.PI)) / 2;
+      return shape[i] * (1 - f) + shape[Math.min(BANDS - 1, i + 1)] * f;
+    }
+
+    function ring(radius, amp, spec, layer) {
+      const steps = 120;
+      g.beginPath();
+      for (let i = 0; i <= steps; i += 1) {
+        const a = (i / steps) * Math.PI * 2;
+        const wobble = 0.55 * Math.sin(2 * a + t * 1.1 + layer * 2.1)
+          + 0.33 * Math.sin(3 * a - t * 1.5 + layer)
+          + 0.12 * Math.sin(5 * a + t * 2.1 + layer * 3);
+        const r = Math.min(97, radius + amp * wobble + spec * spectral(a));
+        const x = 100 + Math.sin(a) * r;
+        const y = 100 - Math.cos(a) * r;
+        if (i) g.lineTo(x, y);
+        else g.moveTo(x, y);
+      }
+      g.closePath();
+    }
+
+    function arc(radius, head, length, rgb, alpha, width) {
+      const pieces = 16;
+      g.lineWidth = width;
+      g.lineCap = "round";
+      for (let i = 0; i < pieces; i += 1) {
+        const from = head - length + (length * i) / pieces;
+        g.strokeStyle = rgba(rgb, alpha * ((i + 1) / pieces) ** 1.6);
+        g.beginPath();
+        g.arc(100, 100, radius, from - Math.PI / 2, from + length / pieces - Math.PI / 2 + 0.01);
+        g.stroke();
+      }
+    }
+
+    function frame(now) {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      const still = STILL.matches;
+      const state = avatar.dataset.state || "idle";
+      const target = ORB_STATES[state] || ORB_STATES.idle;
+      const ease = 1 - Math.pow(0.9, dt * 60);
+      for (const key of ["amp", "gain", "spec", "speed", "alpha", "fill", "motes"]) cur[key] += (target[key] - cur[key]) * ease;
+      cur.colors.forEach((rgb, i) => rgb.forEach((v, j) => { rgb[j] = v + (target.colors[i][j] - v) * ease; }));
+      cur.arc += ((state === "thinking" ? 1 : 0) - cur.arc) * ease;
+      cur.sweep += ((state === "connecting" ? 1 : 0) - cur.sweep) * ease;
+
+      const heard = voiceInput();
+      level += (heard.level - level) * (heard.level > level ? 0.45 : 0.12); // quick to rise, slow to settle
+      for (let j = 0; j < BANDS; j += 1) {
+        let v = 0;
+        if (heard.spectrum) {
+          // Speech sits in roughly the first 45 bins (about 4 kHz); lower bands get finer slices.
+          const lo = 1 + Math.floor(44 * (j / BANDS) ** 1.6);
+          const hi = Math.max(lo + 1, 1 + Math.floor(44 * ((j + 1) / BANDS) ** 1.6));
+          for (let b = lo; b < hi; b += 1) v += heard.spectrum[b];
+          v /= (hi - lo) * 255;
+        }
+        bands[j] += (v - bands[j]) * (v > bands[j] ? 0.55 : 0.18);
+      }
+      for (let j = 0; j < BANDS; j += 1) {
+        shape[j] = 0.25 * bands[Math.max(0, j - 1)] + 0.5 * bands[j] + 0.25 * bands[Math.min(BANDS - 1, j + 1)];
+      }
+
+      if (!still) {
+        t += dt * cur.speed * 2;
+        spin += dt * 2.6;
+      }
+
+      const css = canvas.clientWidth;
+      const px = Math.round(css * Math.min(2, window.devicePixelRatio || 1));
+      if (px && px !== size) {
+        canvas.width = px;
+        canvas.height = px;
+        size = px;
+      }
+      if (size) {
+        const k = size / 200;
+        g.setTransform(k, 0, 0, k, 0, 0);
+        g.clearRect(0, 0, 200, 200);
+        const amp = cur.amp + level * cur.gain;
+        const spec = cur.spec;
+        // Three rings, outermost and faintest first; the innermost one is also lightly filled.
+        for (let layer = 2; layer >= 0; layer -= 1) {
+          ring(58 + layer * 9, amp * (1 - layer * 0.15), spec * (1 - layer * 0.2), layer);
+          if (layer === 0) {
+            g.fillStyle = rgba(cur.colors[0], cur.fill + level * 0.06);
+            g.fill();
+          }
+          g.lineWidth = layer === 0 ? 1.8 : 1.3;
+          g.strokeStyle = rgba(cur.colors[layer], cur.alpha * (1 - layer * 0.28));
+          g.stroke();
+        }
+        MOTES.forEach(([radius, speed, dot, start], i) => {
+          const a = start + t * speed;
+          const r = radius + level * 10 + Math.sin(t * 0.9 + i) * 3;
+          const twinkle = 0.55 + 0.45 * Math.sin(t * 1.7 + i * 2.4);
+          g.fillStyle = rgba(cur.colors[i % 3 === 1 ? 1 : 2], cur.motes * twinkle);
+          g.beginPath();
+          g.arc(100 + Math.sin(a) * r, 100 - Math.cos(a) * r, dot + level * 0.8, 0, Math.PI * 2);
+          g.fill();
+        });
+        if (cur.arc > 0.01) arc(72, still ? Math.PI * 0.75 : spin, 1.5, [198, 165, 106], 0.95 * cur.arc, 3);
+        if (cur.sweep > 0.01) {
+          const head = still ? 0 : spin * 1.4;
+          arc(70, head, 0.9, [36, 86, 166], 0.7 * cur.sweep, 2.5);
+          arc(70, head + Math.PI, 0.9, [36, 86, 166], 0.7 * cur.sweep, 2.5);
+        }
+      }
+      const breath = still ? 0 : Math.sin(now / 700) * 0.02;
+      face.style.transform = `scale(${(1 + breath + level * 0.07).toFixed(4)})`;
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
   }
 
   /* ---------- what the caller sees ---------- */
@@ -737,6 +944,9 @@
       } else if (c.muted) {
         state = "muted";
         text = "You are muted";
+      } else if (c.pausing) {
+        state = "listening";
+        text = "Take your time · I'm listening";
       } else if (!c.mic) {
         state = "listening";
         text = "Type your message below";
@@ -747,15 +957,37 @@
     }
     ui.avatar.dataset.state = state;
     if (ui.status.textContent !== text) ui.status.textContent = text;
+    showThinking(Boolean(c && c.startedAt && !c.replyShown) && state === "thinking");
   }
 
-  function meter(c) {
-    if (call !== c) return;
-    let level = 0;
-    if (c.player.active) level = Math.min(1, c.player.level() * 5);
-    else if (c.mic && !c.muted) level = c.mic.level;
-    ui.avatar.style.setProperty("--level", level.toFixed(3));
-    c.meterId = requestAnimationFrame(() => meter(c));
+  /** Three dots in a Vaani bubble while she works on a reply. Hidden from screen readers: the status line says it. */
+  function showThinking(on) {
+    const bubble = ui.captions.querySelector("li.pending");
+    if (on && !bubble) {
+      const item = document.createElement("li");
+      item.className = "agent pending";
+      item.setAttribute("aria-hidden", "true");
+      item.append(document.createElement("i"), document.createElement("i"), document.createElement("i"));
+      ui.captions.appendChild(item);
+      ui.captions.scrollTop = ui.captions.scrollHeight;
+    } else if (!on && bubble) {
+      bubble.remove();
+    }
+  }
+
+  /** Vaani's words appear one at a time, as if spoken; screen readers get the whole reply at once. */
+  function typeOut(target, text) {
+    const words = text.split(/(\s+)/);
+    let i = 0;
+    const step = () => {
+      if (!target.isConnected || i >= words.length) return;
+      const nearEnd = ui.captions.scrollHeight - ui.captions.scrollTop - ui.captions.clientHeight < 40;
+      target.textContent += words[i] + (words[i + 1] || "");
+      i += 2;
+      if (nearEnd) ui.captions.scrollTop = ui.captions.scrollHeight;
+      setTimeout(step, 85);
+    };
+    step();
   }
 
   function caption(who, text) {
@@ -767,10 +999,24 @@
       label.textContent = who === "agent" ? "Vaani" : "You";
       item.appendChild(label);
     }
-    item.appendChild(document.createTextNode(text));
-    ui.captions.appendChild(item);
+    let shown = null;
+    if (who === "agent" && !STILL.matches) {
+      const spoken = document.createElement("span");
+      spoken.className = "sr-only";
+      spoken.textContent = text;
+      shown = document.createElement("span");
+      shown.setAttribute("aria-hidden", "true");
+      item.append(spoken, shown);
+    } else {
+      item.appendChild(document.createTextNode(text));
+    }
+    const pending = ui.captions.querySelector("li.pending");
+    if (pending && who === "agent") pending.remove();
+    ui.captions.insertBefore(item, who === "agent" ? null : pending);
     while (ui.captions.children.length > MAX_CAPTIONS) ui.captions.removeChild(ui.captions.firstChild);
     ui.captions.scrollTop = ui.captions.scrollHeight;
+    if (shown) typeOut(shown, text); // after the bubble is on the page, which the typing checks for
+    return item;
   }
 
   function showHandoff(c) {
@@ -876,6 +1122,7 @@
     send(c, { type: "text_utterance", utterance: text, turn_id: newTurnId(c), language_hint: c.language });
     ui.typeInput.value = "";
     c.serverState = "thinking";
+    c.replyShown = false;
     render();
   });
 
@@ -915,4 +1162,5 @@
 
   setView("start");
   render();
+  startOrb($("aura"), $("face"), ui.avatar);
 })();

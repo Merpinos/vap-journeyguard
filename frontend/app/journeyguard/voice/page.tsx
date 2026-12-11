@@ -26,7 +26,7 @@ import { INTAKE_LABELS } from "@/components/staff/LiveCallsPanel";
 import { TruthBadge } from "@/components/ui/TruthBadge";
 import { VoiceWaveformBars, type WaveformMode } from "@/components/voice/VoiceWaveformBars";
 import { ensureDemoToken, jgApi, WS_BASE } from "@/lib/api";
-import { ChunkedAudioPlayer, ContinuousVadSession } from "@/lib/continuousVoice";
+import { ChunkedAudioPlayer, ContinuousVadSession, VAD_END_SILENCE_MS } from "@/lib/continuousVoice";
 import type {
   HospitalSlotItem,
   PatientDbRecord,
@@ -433,12 +433,24 @@ export default function VoiceReceptionistPage() {
       const vad = new ContinuousVadSession({
         onVolumeLevel: (lvl) => setVolumeLevel(lvl),
         onBars: (bars) => setUserBars(bars),
-        onSpeechStart: () => setLiveState("user_speaking"),
+        onSpeechStart: () => {
+          setLiveState("user_speaking");
+          // Vaani holds a reply she has not started while the caller is still talking.
+          if (wsRef.current?.readyState === WebSocket.OPEN) {
+            wsRef.current.send(JSON.stringify({ type: "speech.start" }));
+          }
+        },
         onBargeIn: () => {
           playerRef.current?.stopAll();
           if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
             wsRef.current.send(JSON.stringify({ type: "interrupt" }));
           }
+        },
+        onSpeechDiscarded: () => {
+          if (wsRef.current?.readyState === WebSocket.OPEN) {
+            wsRef.current.send(JSON.stringify({ type: "speech.end" }));
+          }
+          setLiveState("listening");
         },
         onUtteranceReady: (wavB64) => {
           if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
@@ -449,6 +461,7 @@ export default function VoiceReceptionistPage() {
                 turn_id: `turn-${Date.now()}`,
                 audio_wav_b64: wavB64,
                 language_hint: languageHint,
+                end_silence_ms: VAD_END_SILENCE_MS,
               })
             );
           }
@@ -678,7 +691,7 @@ export default function VoiceReceptionistPage() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <section className="flex flex-col justify-between gap-4 rounded-xl border border-line bg-card p-5 shadow-sm lg:flex-row lg:items-center">
+      <section className="flex flex-col justify-between gap-4 rounded-lg border border-line bg-card p-5 shadow-sm lg:flex-row lg:items-center">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-bold text-brand-900">
@@ -710,7 +723,7 @@ export default function VoiceReceptionistPage() {
                 : "bg-warning-surface text-warning"
             }`}
           >
-            {status?.llm_configured ? "LLM Live (gpt-5-nano)" : "Fallback Mode"}
+            {status?.llm_configured ? `LLM Live (${status.llm_model || "OpenAI"})` : "Fallback Mode"}
           </span>
           {journeyCode && (
             <Link
@@ -726,7 +739,7 @@ export default function VoiceReceptionistPage() {
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-danger/30 bg-danger-surface p-4 text-sm text-danger"
+          className="rounded-lg border border-danger/30 bg-danger-surface p-4 text-sm text-danger"
         >
           {error}
         </div>
@@ -738,7 +751,7 @@ export default function VoiceReceptionistPage() {
           {/* ChatGPT / Gemini Voice Mode Stage */}
           <section
             aria-label="Continuous live voice stage"
-            className="flex flex-col items-center space-y-5 rounded-2xl border border-brand-950 bg-brand-900 p-8 text-center text-white shadow-sm"
+            className="flex flex-col items-center space-y-5 rounded-xl border border-brand-950 bg-brand-900 p-8 text-center text-white shadow-sm"
           >
             {/* Reactive Orb */}
             <div className="relative flex h-36 w-36 items-center justify-center">
@@ -757,7 +770,10 @@ export default function VoiceReceptionistPage() {
                 }`}
               >
                 {liveState === "speaking" ? (
-                  <Volume2 className="h-10 w-10 text-white" aria-hidden="true" />
+                  <Volume2
+                    className={`h-10 w-10 ${journeyState === "ESCALATED" ? "text-white" : "text-brand-950"}`}
+                    aria-hidden="true"
+                  />
                 ) : muted ? (
                   <MicOff className="h-10 w-10 text-white/80" aria-hidden="true" />
                 ) : (
@@ -804,7 +820,7 @@ export default function VoiceReceptionistPage() {
                   type="button"
                   disabled={liveState === "connecting"}
                   onClick={() => void startLiveCall()}
-                  className="inline-flex min-h-[48px] items-center gap-2 rounded-full bg-action px-6 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-action-hover disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-white"
+                  className="inline-flex min-h-[48px] items-center gap-2 rounded-full bg-gold px-6 py-2.5 text-sm font-semibold text-brand-950 shadow-sm hover:bg-gold-border disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-white"
                 >
                   <Phone className="h-4 w-4" aria-hidden="true" />
                   <span>{liveState === "connecting" ? "Starting..." : "Start Live Call"}</span>
@@ -878,7 +894,7 @@ export default function VoiceReceptionistPage() {
           {/* Live Streaming Conversation Feed */}
           <section
             aria-label="Voice call transcript"
-            className="space-y-3 rounded-xl border border-line bg-card p-5 shadow-sm"
+            className="space-y-3 rounded-lg border border-line bg-card p-5 shadow-sm"
           >
             <div className="flex items-center justify-between border-b border-line-soft pb-3">
               <h2 className="text-base font-bold text-brand-900">Live Call Transcript</h2>
@@ -941,7 +957,7 @@ export default function VoiceReceptionistPage() {
           </section>
 
           {/* Optional Collapsed Keyboard / Demo Presets */}
-          <details className="rounded-xl border border-line bg-card p-4 shadow-sm">
+          <details className="rounded-lg border border-line bg-card p-4 shadow-sm">
             <summary className="flex cursor-pointer items-center justify-between text-xs font-semibold uppercase tracking-wide text-muted">
               <span>Demo Shortcuts &amp; Keyboard Fallback (Silent Room Mode)</span>
               <ChevronDown className="h-4 w-4" aria-hidden="true" />
@@ -1027,7 +1043,7 @@ export default function VoiceReceptionistPage() {
         <div className="space-y-4 xl:col-span-5">
           <section
             aria-label="Caller Identity Switcher"
-            className="space-y-2.5 rounded-xl border border-line bg-card p-5 shadow-sm"
+            className="space-y-2.5 rounded-lg border border-line bg-card p-5 shadow-sm"
           >
             <div className="flex items-center justify-between">
               <h2 className="flex items-center gap-2 text-base font-bold text-brand-900">
@@ -1076,7 +1092,7 @@ export default function VoiceReceptionistPage() {
 
           <section
             aria-label="Stored PostgreSQL Patient Record"
-            className="space-y-3 rounded-xl border border-line bg-card p-5 shadow-sm"
+            className="space-y-3 rounded-lg border border-line bg-card p-5 shadow-sm"
           >
             <div className="flex items-center justify-between gap-2">
               <h2 className="flex items-center gap-2 text-base font-bold text-brand-900">
@@ -1191,7 +1207,7 @@ export default function VoiceReceptionistPage() {
             )}
           </section>
 
-          <section className="space-y-3 rounded-xl border border-line bg-card p-5 shadow-sm">
+          <section className="space-y-3 rounded-lg border border-line bg-card p-5 shadow-sm">
             <h2 className="text-base font-bold text-brand-900">Live Orchestration Telemetry</h2>
             <dl className="grid grid-cols-2 gap-3 text-xs">
               <div className="rounded-lg bg-canvas p-3">
@@ -1272,7 +1288,7 @@ export default function VoiceReceptionistPage() {
             </div>
           </section>
 
-          <section className="space-y-3 rounded-xl border border-line bg-card p-5 shadow-sm">
+          <section className="space-y-3 rounded-lg border border-line bg-card p-5 shadow-sm">
             <h2 className="flex items-center gap-2 text-base font-bold text-brand-900">
               <Cpu className="h-4 w-4 text-brand-800" aria-hidden="true" />
               AI vs. Deterministic Boundary
@@ -1305,7 +1321,7 @@ export default function VoiceReceptionistPage() {
       {/* 10-Department Indian Doctors & Live Time Slots Directory */}
       <section
         aria-label="Indian Doctors and Live Time Slots Directory"
-        className="space-y-4 rounded-xl border border-line bg-card p-5 shadow-sm"
+        className="space-y-4 rounded-lg border border-line bg-card p-5 shadow-sm"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -1341,7 +1357,7 @@ export default function VoiceReceptionistPage() {
           {groupedDoctors.map((doc) => (
             <article
               key={doc.doctor_id}
-              className="rounded-xl border border-line-soft bg-surface-3 p-4"
+              className="rounded-lg border border-line-soft bg-surface-3 p-4"
             >
               <div className="flex items-start justify-between gap-2">
                 <div>

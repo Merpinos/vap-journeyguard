@@ -273,7 +273,7 @@ export default function HospitalStaffDashboardPage() {
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-danger/30 bg-danger-surface p-4 text-sm text-danger"
+          className="rounded-lg border border-danger/30 bg-danger-surface p-4 text-sm text-danger"
         >
           {error}
         </div>

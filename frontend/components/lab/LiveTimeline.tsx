@@ -27,7 +27,7 @@ export function LiveTimeline({ events }: { events: DbSnapshot["events"] }) {
     <section
       aria-label="Live Audit Timeline"
       aria-live="polite"
-      className="flex h-full flex-col rounded-xl border border-line bg-card p-4 shadow-xs"
+      className="flex h-full flex-col rounded-lg border border-line bg-card p-4 shadow-xs"
     >
       <div className="mb-3 flex items-center justify-between">
         <h2 className="text-base font-semibold text-brand-900">Live Event Timeline</h2>

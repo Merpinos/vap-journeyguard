@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import copy
 import difflib
 import logging
 import json
@@ -19,6 +20,18 @@ from app.journeyguard.deps.services import get_queue
 from app.voice_agent.live_calls import LiveCallBoard, live_calls
 from app.journeyguard.security.redaction import redact_text
 from app.voice_agent.knowledge_base import HospitalKnowledgeBase
+from app.voice_agent.phone_numbers import (
+    ASKED_FOR_NUMBER_RE,
+    PhoneCapture,
+    capture_phone,
+    extract_mobile,
+    is_valid_indian_mobile,
+    mask_digits,
+    phone_prompt,
+    redact_spoken_numbers,
+    spoken_digits,
+)
+from app.voice_agent.turn_taking import Heard, TurnContext
 from app.voice_agent.safety import ClinicalSafetyCircuitBreaker
 from app.voice_agent.speech import SmallestSpeechClient, split_spoken_sentences
 from app.voice_agent.tools import VoiceAgentBridge, VoiceTemplateRenderer
@@ -291,8 +304,9 @@ def preference_text(st: "ConversationState", args: dict[str, Any]) -> str:
 
 
 def is_valid_mobile(digits: str) -> bool:
-    """Indian mobile: 10 digits starting 6-9 (rejects placeholders like 0000000000)."""
-    return bool(re.fullmatch(r"[6-9][0-9]{9}", digits or "")) and len(set(digits)) > 2
+    """Indian mobile: 10 digits starting 6-9, not one digit repeated (0000000000, 9999999999). A real number may
+    use only two digits (9898989898): that used to be refused, and the caller was told it was "not captured"."""
+    return is_valid_indian_mobile(digits)
 
 
 def caller_said_name(st: "ConversationState", full_name: str) -> bool:
@@ -611,7 +625,6 @@ MAX_VERIFY_ATTEMPTS = 3
 MAX_LLM_ROUNDS = 5
 KB_PROMPT_MIN_SCORE = 0.35
 _DIGITS_RE = re.compile(r"\D+")
-# A spoken Indian mobile number: optional +91/0 prefix, then 10 digits possibly split by spaces/hyphens.
 # Replies that promise an action instead of doing it ("One moment, let me check the slots").
 _DEFERRAL_RE = re.compile(
     r"\b(one moment|just a moment|a moment please|please (wait|hold)|"
@@ -637,15 +650,20 @@ _NEW_CALLER_RE = re.compile(
     r"|पहली बार|नया",
     re.IGNORECASE,
 )
-_SPOKEN_PHONE_RE = re.compile(r"(?<!\d)(?:\+?91[\s-]?|0)?((?:\d[\s-]?){9}\d)(?!\d)")
 
 
 def extract_spoken_phone(text: str) -> str | None:
-    m = _SPOKEN_PHONE_RE.search(text or "")
-    if not m:
-        return None
-    digits = _DIGITS_RE.sub("", m.group(1))
-    return digits if len(digits) == 10 else None
+    """A 10-digit number said in one go, as numerals or words ("nine eight seven six five..."), in English,
+    Hindi or Hinglish. Speech-to-text writes spoken digits as words, which the old numerals-only pattern missed."""
+    return extract_mobile(text)
+
+
+def private_text(st: "ConversationState | None", text: str) -> str:
+    """What the caller said, safe for the model, logs and stored transcripts: phone numbers hidden whether they
+    were heard as numerals or words, and short parts of a number hidden while one is being collected."""
+    cap = st.phone if st is not None else PhoneCapture()
+    expecting = cap.collecting or bool(cap.buffer) or cap.pending_confirm is not None
+    return redact_text(redact_spoken_numbers(text or "", expecting=expecting))
 
 
 def take_typed_number(st: "ConversationState", phone: str) -> None:
@@ -701,8 +719,8 @@ def identify_on_this_turn(st: "ConversationState", transcript: str, last_reply: 
 def gives_name(transcript: str, last_reply: str) -> bool:
     """The caller tells us their name: an introduction, or a short answer right after Vaani asked for it."""
     text = (transcript or "").strip()
-    if not text or extract_spoken_phone(text):
-        return False
+    if not text or extract_spoken_phone(text) or len(spoken_digits(text)) >= 2:
+        return False  # digits ("nine zero") are part of a number, never a name
     if _NAME_INTRO_RE.search(text):
         return True
     return (
@@ -809,10 +827,36 @@ class ConversationState:
     jg_session_id: str | None = None
     language: str = "en"
     messages: list[dict[str, Any]] = field(default_factory=list)
+    # A mobile number being said across pauses or turns, or read back and waiting for "yes" (in memory only).
+    phone: PhoneCapture = field(default_factory=PhoneCapture)
+    # Turn bookkeeping. A turn whose reply is dropped because the caller carried on talking is answered again,
+    # together with what they added; its effects on this state are undone first (see _begin_turn).
+    turn_id: str = ""  # the turn being answered, or the last one answered
+    turn_open: bool = False  # its reply is still being worked out
+    turn_wrote: bool = False  # a tool that changes a record ran in it
+    turn_snapshot: dict[str, Any] | None = None
 
 
+_TURN_BOOKKEEPING = frozenset({"turn_id", "turn_open", "turn_wrote", "turn_snapshot"})
 # Phone numbers stay out of saved call state: the call-back number is saved only with a handoff, for the desk.
-_STATE_NOT_SAVED = frozenset({"spoken_phone", "callback_phone"})
+_STATE_NOT_SAVED = frozenset({"spoken_phone", "callback_phone", "phone"}) | _TURN_BOOKKEEPING
+
+
+# What the caller hears when the front desk acts on their call from the console. The desk rings them back.
+STAFF_NOTICES: dict[str, dict[str, str]] = {
+    "en": {
+        "takeover": "A member of our front-desk team is taking over your call. They will call you back on your number in a moment.",
+        "transfer": "I have passed your call to our front desk. They will call you back on your number shortly.",
+        "escalate": "I have asked our nurse on duty to call you back right away. If this is an emergency, please call 108 now.",
+        "end": "Our front desk has ended this call. Thank you for calling Team VAP Hospital.",
+    },
+    "hi": {
+        "takeover": "हमारी फ्रंट डेस्क टीम का एक सदस्य आपकी कॉल संभाल रहा है। वे आपको थोड़ी देर में आपके नंबर पर वापस कॉल करेंगे।",
+        "transfer": "मैंने आपकी कॉल फ्रंट डेस्क को दे दी है। वे जल्द ही आपको आपके नंबर पर वापस कॉल करेंगे।",
+        "escalate": "मैंने ड्यूटी पर मौजूद नर्स से आपको तुरंत कॉल करने को कहा है। अगर यह आपातकाल है, तो कृपया अभी 108 पर कॉल करें।",
+        "end": "हमारी फ्रंट डेस्क ने यह कॉल समाप्त कर दी है। टीम वीएपी अस्पताल को कॉल करने के लिए धन्यवाद।",
+    },
+}
 
 
 def state_snapshot(st: ConversationState) -> dict[str, Any]:
@@ -848,7 +892,7 @@ class VoiceReceptionistOrchestrator:
     """
     Real-time voice-first AI hospital receptionist combining:
     - Smallest AI Pulse STT & Lightning v3.1 TTS
-    - OpenAI gpt-5-nano conversation + tool orchestration
+    - OpenAI chat model (OPENAI_CHAT_MODEL) conversation + tool orchestration
     - OpenAI text-embedding-3-small grounded hospital RAG
     - Deterministic ClinicalSafetyCircuitBreaker + JourneyGuard G1-G4 engine
     """
@@ -1164,6 +1208,8 @@ class VoiceReceptionistOrchestrator:
         st: ConversationState,
     ) -> dict[str, Any]:
         headers = {"Authorization": f"Bearer {token}"}
+        if name in _WRITE_TOOLS:
+            st.turn_wrote = True  # from here on, this turn's reply is never dropped to merge it with a later one
 
         if name in IDENTITY_REQUIRED_TOOLS:
             if not (st.identity_verified and st.patient_id):
@@ -1201,6 +1247,7 @@ class VoiceReceptionistOrchestrator:
                 }
             full_name = str(args.get("full_name") or "").strip()
             if not caller_said_name(st, full_name):
+                logger.info("registration.refused session=%s code=NAME_REQUIRED", st.session_id)
                 return {
                     "error": True,
                     "code": "NAME_REQUIRED",
@@ -1210,6 +1257,10 @@ class VoiceReceptionistOrchestrator:
             if not is_valid_mobile(phone):
                 phone = st.spoken_phone or ""
             if not is_valid_mobile(phone):
+                logger.info(
+                    "registration.refused session=%s code=PHONE_REQUIRED captured=%s phone_status=%s",
+                    st.session_id, mask_digits(phone), st.phone.status,
+                )
                 return {
                     "error": True,
                     "code": "PHONE_REQUIRED",
@@ -1228,7 +1279,15 @@ class VoiceReceptionistOrchestrator:
                 headers=headers,
             )
             data = r.json()
+            if r.status_code >= 400:
+                logger.warning(
+                    "registration.failed session=%s status=%s code=%s phone=%s",
+                    st.session_id, r.status_code, (data or {}).get("code") if isinstance(data, dict) else "-",
+                    mask_digits(phone),
+                )
             if r.status_code < 400:
+                logger.info("registration.ok session=%s patient=%s phone=%s", st.session_id, data.get("patient_id"),
+                            mask_digits(phone))
                 st.patient_id = data.get("patient_id")
                 st.caller_name = full_name
                 st.memory_checked = True  # a brand-new record has no earlier calls
@@ -1946,17 +2005,46 @@ class VoiceReceptionistOrchestrator:
         st: ConversationState,
         language_hint: str | None,
         latencies: dict[str, float],
+        turn_id: str = "",
+        replaces_unfinished: bool = False,
+        parts: tuple[str, ...] = (),
     ) -> dict[str, Any]:
         headers = {"Authorization": f"Bearer {token}"}
         detected_lang = detect_spoken_language(transcript, hint=language_hint)
         st.language = detected_lang
         bridge_lang = "hi" if detected_lang == "hi" else "en"
         bridge = VoiceAgentBridge(api_client, token, enabled=True, language=bridge_lang)
+        self._begin_turn(st, turn_id, replaces_unfinished=replaces_unfinished)
 
-        spoken_phone = extract_spoken_phone(transcript)
+        # The caller's mobile number: said as numerals or words, in one go or in parts across pauses and turns.
+        # Only a complete, valid number (confirmed with the caller when it was heard in parts or in words that
+        # can be heard two ways) is used to identify or register them.
+        previous_reply = next(
+            (str(m.get("content") or "") for m in reversed(st.messages) if m.get("role") == "assistant"), ""
+        )
+        # Read the number back before using it when it was said across pauses (digits in more than one segment), or
+        # when it is about to create a new patient record (the caller said they are new): a wrong digit there is
+        # a record nobody can find. A number used only to look a caller up is used at once.
+        across_pauses = sum(1 for p in parts if spoken_digits(p)) > 1
+        new_caller = not st.identity_verified and any(
+            _NEW_CALLER_RE.search(str(m.get("content") or ""))
+            for m in [*st.messages, {"role": "user", "content": transcript}] if m.get("role") == "user"
+        )
+        phone = capture_phone(
+            st.phone, transcript,
+            asked_for_number=bool(ASKED_FOR_NUMBER_RE.search(previous_reply)),
+            confirm=across_pauses or new_caller,
+        )
+        spoken_phone = phone.digits if phone.kind in ("complete", "confirmed") else None
         if spoken_phone:
             st.spoken_phone = spoken_phone
-        st.last_utterance = redact_text(transcript)
+        if phone.kind != "none":
+            logger.info(
+                "phone.capture session=%s outcome=%s heard=%s reason=%s",
+                st.session_id, phone.kind, mask_digits(phone.digits), phone.reason or "-",
+            )
+        said = private_text(st, transcript)
+        st.last_utterance = said
         if has_time_preference(transcript):
             st.time_preference = st.last_utterance  # remembered for "okay, book it" on a later turn
 
@@ -1970,7 +2058,7 @@ class VoiceReceptionistOrchestrator:
         t_ctx = time.perf_counter()
         (current_jid, current_state), kb_raw = await asyncio.gather(
             self._ensure_journey(api_client, headers, st),
-            self._safe_kb_search(transcript) if needs_kb else _empty_hits(),
+            self._safe_kb_search(said) if needs_kb else _empty_hits(),
         )
         latencies["context_ms"] = round((time.perf_counter() - t_ctx) * 1000, 2)
         st.journey_state = current_state
@@ -1982,6 +2070,7 @@ class VoiceReceptionistOrchestrator:
             if not current_jid:
                 current_jid = await self._ensure_escalation_journey(api_client, headers, st)
             if current_jid:
+                st.turn_wrote = True
                 esc_res = await bridge.request_human_help(
                     current_jid,
                     concern_summary=safety_eval.redacted_summary or "Urgent red flag symptom",
@@ -1999,13 +2088,25 @@ class VoiceReceptionistOrchestrator:
                 )
         elif safety_eval.boundary_message:
             reply_text = safety_eval.boundary_message
+        elif phone.needs_reply:
+            # The number needs the caller's help: the rest of it, a read-back to confirm, or another try. Vaani
+            # says this herself; the model only ever sees numbers as [REDACTED_PHONE] and cannot read one back.
+            reply_text = phone_prompt(phone, bridge_lang) or ""
+            st.messages.append({"role": "user", "content": said})
+            st.messages.append({"role": "assistant", "content": private_text(st, reply_text)})
         elif settings.OPENAI_API_KEY:
-            st.messages.append({"role": "user", "content": redact_text(transcript)})
+            st.messages.append({"role": "user", "content": said})
             trimmed_history = st.messages[-10:]
             llm_messages: list[dict[str, Any]] = [
                 {"role": "system", "content": self._build_system_prompt(st, kb_hits)},
                 *trimmed_history,
             ]
+            if phone.kind == "confirmed":
+                llm_messages.append({
+                    "role": "system",
+                    "content": "The caller confirmed the mobile number you read back to them; it is captured as "
+                    "[REDACTED_PHONE]. Carry on with what they were doing: verify them, or register them if new.",
+                })
             grounded_sources.extend(kb_hits)
 
             t_llm = time.perf_counter()
@@ -2019,7 +2120,10 @@ class VoiceReceptionistOrchestrator:
             )
             # An unverified caller who just said a phone number is identifying themselves: make the
             # first round verify them instead of letting the model reply "one moment" and do nothing.
-            says_new = bool(_NEW_CALLER_RE.search(transcript))
+            # "I'm new" may have come turns earlier: the number is often finished (read back, "yes") much later.
+            says_new = any(
+                _NEW_CALLER_RE.search(str(m.get("content") or "")) for m in st.messages if m.get("role") == "user"
+            )
             force_verify = (
                 bool(spoken_phone) and not says_new and not st.identity_verified and st.verify_attempts < MAX_VERIFY_ATTEMPTS
             )
@@ -2257,7 +2361,8 @@ class VoiceReceptionistOrchestrator:
                 st=st,
             )
 
-        self._track_pending(st, transcript, tool_calls_log)
+        self._track_pending(st, said, tool_calls_log)
+        st.turn_open = False  # the reply is decided; from here the turn is never re-answered
         await self._save_call_memory(api_client, headers, st)
 
         if st.journey_id:
@@ -2265,8 +2370,10 @@ class VoiceReceptionistOrchestrator:
 
         payload = {
             "session_id": st.session_id,
-            "transcript": redact_text(transcript),
+            "transcript": said,
             "reply_text": reply_text,
+            # What staff see and what is saved: a read-back of the caller's number stays hidden there.
+            "reply_text_private": private_text(st, reply_text),
             "language_detected": detected_lang,
             "journey_id": st.journey_id or st.escalation_journey_id,
             "journey_code": st.journey_code,
@@ -2437,6 +2544,79 @@ class VoiceReceptionistOrchestrator:
         except Exception:
             logger.debug("live call publish failed", exc_info=True)
 
+    async def staff_control(
+        self, *, api_client: httpx.AsyncClient, token: str, session_id: str, action: str, staff: str
+    ) -> dict[str, Any]:
+        """The front desk acts on a call from the console. Transfer opens a callback request in the desk's
+        queue, escalate alerts the nurse on duty (a person decides what happens next; nothing here judges the
+        caller's health), take over and end stop the AI receptionist. On an open web line the caller is told
+        what happens next, in words and speech, and the line closes, since the desk cannot join a browser call:
+        the desk rings the caller back."""
+        st = self._sessions.get(session_id)
+        result: dict[str, Any] = {"action": action, "session_id": session_id}
+        escalation: str | None = None
+        handoff: dict[str, Any] | None = None
+        if action in ("transfer", "escalate"):
+            if st is None:
+                raise LookupError("This call is no longer held by the AI receptionist.")
+            bridge = VoiceAgentBridge(api_client, token, enabled=True, language="hi" if st.language == "hi" else "en")
+            if action == "transfer":
+                res = await self._execute_tool(
+                    "transfer_to_staff",
+                    {"reason": "AGENT_CANNOT_HELP", "summary": "The front desk took this call over from the AI receptionist."},
+                    api_client=api_client, token=token, bridge=bridge, st=st,
+                )
+                if res.get("error"):
+                    raise RuntimeError(str(res.get("message") or "The handoff could not be saved."))
+                handoff = {
+                    "reason": "AGENT_CANNOT_HELP",
+                    "summary": "Transferred to the front desk from the console.",
+                    "handoff_id": str(res.get("handoff_id") or ""),
+                }
+                result["handoff_id"] = handoff["handoff_id"]
+            else:
+                res = await self._execute_tool(
+                    "escalate_to_human_staff",
+                    {"concern_summary": "The front desk asked the nurse on duty to call this caller back.", "urgency": "URGENT"},
+                    api_client=api_client, token=token, bridge=bridge, st=st,
+                )
+                if res.get("error"):
+                    raise RuntimeError(str(res.get("message") or "The escalation could not be saved."))
+                escalation = "Escalated to the nurse on duty by the front desk"
+                result["escalation_id"] = res.get("escalation_id")
+        if action == "takeover" and st is not None and st.journey_id:
+            r = await api_client.post(
+                f"/api/jg/v1/journeys/{st.journey_id}/takeover",
+                json={"note": "Front desk took over this call from the AI receptionist."},
+                headers={"Authorization": f"Bearer {issue_token(sub=staff, role='staff', identity_verified=True)}"},
+            )
+            result["journey_takeover"] = r.status_code < 400
+
+        card = live_calls.note_staff_action(session_id, action=action, by=staff, escalation=escalation, handoff=handoff)
+        if card is not None:
+            try:
+                await get_queue().publish_staff(LiveCallBoard.event(card))
+            except Exception:
+                logger.debug("live call publish failed", exc_info=True)
+        hindi = st is not None and st.language == "hi"
+        message = STAFF_NOTICES["hi" if hindi else "en"][action]
+        audio_b64: str | None = None
+        if live_calls.is_open(session_id) and self.speech.is_configured:
+            try:
+                wav_bytes, _ = await self.speech.synthesize_wav(message)
+                audio_b64 = base64.b64encode(wav_bytes).decode("ascii")
+            except Exception:
+                audio_b64 = None
+        result["caller_told"] = live_calls.send_control(
+            session_id, {"action": action, "message": message, "audio_wav_b64": audio_b64}
+        )
+        result["message"] = message
+        if not result["caller_told"]:
+            # No open line here (a one-off turn, or a line on another server): the AI's part is over either way,
+            # so the call shows Ended now rather than when its quiet window runs out.
+            await self.end_call(api_client=api_client, token=token, session_id=session_id)
+        return result
+
     async def _restore_session(self, api_client: httpx.AsyncClient, token: str, session_id: str | None) -> None:
         """A call this process does not know (the API restarted mid-call) continues from its saved state."""
         if not session_id or session_id in self._sessions:
@@ -2458,6 +2638,62 @@ class VoiceReceptionistOrchestrator:
         except Exception:
             logger.warning("voice session restore failed", exc_info=True)
 
+    def _begin_turn(self, st: ConversationState, turn_id: str, *, replaces_unfinished: bool) -> None:
+        """Start working out a reply. If this turn replaces one that was dropped before the caller heard its reply
+        (they carried on talking), first undo what that one did to the conversation, so its words are not in the
+        history twice and a half-collected number is not counted twice."""
+        if replaces_unfinished and st.turn_open and not st.turn_wrote and st.turn_snapshot is not None:
+            for name, value in st.turn_snapshot.items():
+                setattr(st, name, value)
+            logger.info("turn.restored session=%s replaced=%s", st.session_id, st.turn_id or "-")
+        st.turn_snapshot = copy.deepcopy(
+            {f.name: getattr(st, f.name) for f in fields(ConversationState) if f.name not in _TURN_BOOKKEEPING}
+        )
+        st.turn_id = turn_id
+        st.turn_open = True
+        st.turn_wrote = False
+
+    def can_replace(self, session_id: str, turn_id: str) -> bool:
+        """May this turn's reply be dropped, unheard, and the turn answered again with what the caller added?
+        Not once it has changed a record (booked, registered, escalated) or its reply is decided."""
+        st = self._sessions.get(session_id)
+        if st is None or st.turn_id != turn_id:
+            return True  # it has not started working yet
+        return st.turn_open and not st.turn_wrote
+
+    def turn_context(self, session_id: str) -> TurnContext:
+        """What the conversation expects next, for deciding when the caller has finished their turn."""
+        st = self._sessions.get(session_id)
+        if st is None:
+            return TurnContext()
+        cap = st.phone
+        last_reply = next((str(m.get("content") or "") for m in reversed(st.messages) if m.get("role") == "assistant"), "")
+        asked = bool(ASKED_FOR_NUMBER_RE.search(last_reply)) and not st.identity_verified
+        return TurnContext(collecting_phone=cap.collecting or bool(cap.buffer) or asked, phone_digits=len(cap.buffer))
+
+    def caller_words(self, session_id: str, text: str, language_hint: str | None = None) -> dict[str, Any]:
+        """What the caller said so far this turn, as shown on screen: numbers hidden (see private_text)."""
+        st = self._sessions.get(session_id)
+        shown = private_text(st, text) if st is not None else redact_text(redact_spoken_numbers(text))
+        return {"transcript": shown, "language_detected": detect_spoken_language(text, hint=language_hint)}
+
+    async def transcribe_segment(self, audio_wav_b64: str, language_hint: str | None) -> Heard:
+        """One segment of the caller's speech to text. Noise and clicks (fewer than two letters or digits) are
+        marked ignored. Logged without the words: length, digits heard (masked) and timing only."""
+        raw_audio = base64.b64decode(audio_wav_b64)
+        stt_res = await self.speech.transcribe_wav(raw_audio, language=language_hint)
+        text = str(stt_res.get("text") or "").strip()
+        took = float(stt_res.get("latency_ms") or 0.0)
+        if len(re.findall(r"[A-Za-z0-9\u0900-\u097F]", text)) < 2:
+            logger.info("stt.segment ignored=noise_or_silence language=%s ms=%s", language_hint or "-", took)
+            return Heard("", took, "noise_or_silence")
+        logger.info(
+            "stt.segment language=%s ms=%s chars=%d words=%d digits=%s",
+            language_hint or "-", took, len(text), len(text.split()), mask_digits(spoken_digits(text)),
+        )
+        logger.debug("stt.segment text=%s", redact_text(redact_spoken_numbers(text, expecting=True)))
+        return Heard(text, took)
+
     async def stream_turn_events(
         self,
         *,
@@ -2473,7 +2709,14 @@ class VoiceReceptionistOrchestrator:
         synthesize_audio: bool = True,
         callback_phone: str | None = None,
         channel: str | None = None,
+        announce_transcript: bool = True,
+        replaces_unfinished: bool = False,
+        stt_ms: float | None = None,
+        utterance_parts: tuple[str, ...] | list[str] | None = None,
     ) -> AsyncIterator[dict[str, Any]]:
+        """One turn: what the caller said (text, or audio to transcribe) in, events out. The voice socket passes
+        turns already assembled from several segments by turn_taking.TurnTaker, which has shown the caller what was
+        heard (announce_transcript=False) and says whether this turn replaces one whose reply was dropped."""
         t_start = time.perf_counter()
         latencies: dict[str, float] = {}
         await self._restore_session(api_client, token, session_id)
@@ -2489,30 +2732,30 @@ class VoiceReceptionistOrchestrator:
             st.channel = channel
 
         transcript = (utterance or "").strip()
+        if stt_ms is not None:
+            latencies["stt_ms"] = stt_ms
         if not transcript and audio_wav_b64:
             yield {"type": "state", "state": "transcribing", "turn_id": turn_id}
-            raw_audio = base64.b64decode(audio_wav_b64)
-            stt_res = await self.speech.transcribe_wav(raw_audio, language=language_hint)
-            transcript = stt_res["text"]
-            latencies["stt_ms"] = stt_res["latency_ms"]
-
-            # Ignore background noise / clicks with fewer than 2 word characters
-            if len(re.findall(r"[A-Za-z0-9\u0900-\u097F]", transcript)) < 2:
-                yield {"type": "turn.ignored", "turn_id": turn_id, "reason": "noise_or_silence"}
+            heard = await self.transcribe_segment(audio_wav_b64, language_hint)
+            latencies["stt_ms"] = heard.stt_ms
+            if heard.ignored:
+                yield {"type": "turn.ignored", "turn_id": turn_id, "reason": heard.ignored}
                 return
+            transcript = heard.text
 
         if not transcript:
             yield {"type": "turn.ignored", "turn_id": turn_id, "reason": "empty"}
             return
 
         detected_lang = detect_spoken_language(transcript, hint=language_hint)
-        yield {
-            "type": "stt.final",
-            "turn_id": turn_id,
-            "session_id": st.session_id,
-            "transcript": redact_text(transcript),
-            "language_detected": detected_lang,
-        }
+        if announce_transcript:
+            yield {
+                "type": "stt.final",
+                "turn_id": turn_id,
+                "session_id": st.session_id,
+                "transcript": private_text(st, transcript),
+                "language_detected": detected_lang,
+            }
         yield {"type": "state", "state": "thinking", "turn_id": turn_id}
 
         speak = synthesize_audio and self.speech.is_configured
@@ -2524,26 +2767,35 @@ class VoiceReceptionistOrchestrator:
                 st=st,
                 language_hint=language_hint,
                 latencies=latencies,
+                turn_id=turn_id,
+                replaces_unfinished=replaces_unfinished,
+                parts=tuple(utterance_parts or ()),
             )
         )
-        if speak:
-            ack_task = asyncio.create_task(self._ack_audio(detected_lang))
-            done, _ = await asyncio.wait({compute}, timeout=ACK_AFTER_S)
-            if not done and ack_task.done() and not ack_task.cancelled() and ack_task.exception() is None:
-                ack = ack_task.result()
-                if ack:
-                    latencies["first_audio_ms"] = round((time.perf_counter() - t_start) * 1000, 2)
-                    yield {
-                        "type": "tts.chunk",
-                        "turn_id": turn_id,
-                        "seq": -1,
-                        "total_chunks": 0,
-                        "text": ack[0],
-                        "audio_wav_b64": ack[1],
-                        "tts_ms": 0.0,
-                        "acknowledgement": True,
-                    }
-        payload = await compute
+        try:
+            if speak:
+                ack_task = asyncio.create_task(self._ack_audio(detected_lang))
+                done, _ = await asyncio.wait({compute}, timeout=ACK_AFTER_S)
+                if not done and ack_task.done() and not ack_task.cancelled() and ack_task.exception() is None:
+                    ack = ack_task.result()
+                    if ack:
+                        latencies["first_audio_ms"] = round((time.perf_counter() - t_start) * 1000, 2)
+                        yield {
+                            "type": "tts.chunk",
+                            "turn_id": turn_id,
+                            "seq": -1,
+                            "total_chunks": 0,
+                            "text": ack[0],
+                            "audio_wav_b64": ack[1],
+                            "tts_ms": 0.0,
+                            "acknowledgement": True,
+                        }
+            payload = await compute
+        finally:
+            # The turn was dropped (the caller carried on talking, or hung up) before its reply was ready. Stop
+            # working it out, unless it has started changing a record: that finishes, so nothing is half done.
+            if not compute.done() and not st.turn_wrote:
+                compute.cancel()
         yield {"type": "reply.text", "turn_id": turn_id, **payload}
 
         if speak and payload["reply_text"]:
@@ -2646,7 +2898,12 @@ class VoiceReceptionistOrchestrator:
                 "grounded_sources": [],
                 "safety_trigger": None,
                 "ai_boundary": {
-                    "ai_components": ["Smallest Pulse STT", "OpenAI gpt-5-nano", "text-embedding-3-small RAG", "Smallest Lightning TTS"],
+                    "ai_components": [
+                        "Smallest Pulse STT",
+                        f"OpenAI {settings.OPENAI_CHAT_MODEL}",
+                        "text-embedding-3-small RAG",
+                        "Smallest Lightning TTS",
+                    ],
                     "deterministic_components": ["ClinicalSafetyCircuitBreaker", "18-State Journey Machine", "G1-G4 Guarantees"],
                 },
                 "latencies_ms": {"total_ms": round((time.perf_counter() - t_start) * 1000, 2)},

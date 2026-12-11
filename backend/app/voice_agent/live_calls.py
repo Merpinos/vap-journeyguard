@@ -12,6 +12,7 @@ one-off turns) counts as Live for ACTIVE_WINDOW_S after its last turn.
 
 from __future__ import annotations
 
+import asyncio
 from collections import OrderedDict
 from datetime import datetime, timezone
 import json
@@ -96,17 +97,49 @@ class LiveCallBoard:
     def __init__(self) -> None:
         self._calls: OrderedDict[str, dict[str, Any]] = OrderedDict()
         self._open_lines: set[str] = set()
+        # Front-desk instructions for an open line (take over, transfer, escalate, end), read by its socket.
+        self._controls: dict[str, asyncio.Queue[dict[str, Any]]] = {}
 
-    def line_opened(self, session_id: str) -> None:
-        """The caller's line is open: their call shows Live until it closes, however quiet it gets."""
+    def line_opened(self, session_id: str) -> asyncio.Queue[dict[str, Any]]:
+        """The caller's line is open: their call shows Live until it closes, however quiet it gets. Returns the
+        queue the line's socket reads front-desk instructions from."""
         self._open_lines.add(session_id)
+        controls = self._controls.setdefault(session_id, asyncio.Queue())
         call = self._calls.get(session_id)
         if call is not None:
             call.pop("ended_at", None)
+        return controls
+
+    def is_open(self, session_id: str) -> bool:
+        return session_id in self._open_lines
+
+    def send_control(self, session_id: str, instruction: dict[str, Any]) -> bool:
+        """Pass a front-desk instruction to the caller's open line. False if the line is not open here."""
+        controls = self._controls.get(session_id)
+        if controls is None or session_id not in self._open_lines:
+            return False
+        controls.put_nowait(instruction)
+        return True
+
+    def note_staff_action(
+        self, session_id: str, *, action: str, by: str, escalation: str | None = None, handoff: dict[str, Any] | None = None
+    ) -> dict[str, Any] | None:
+        """Record on the call card what the front desk did, so every console shows it. None if the call is unknown."""
+        call = self._calls.get(session_id)
+        if call is None:
+            return None
+        now = _now().isoformat()
+        call.setdefault("staff_actions", []).append({"action": action, "by": by, "at": now})
+        if escalation and not call.get("escalation"):
+            call["escalation"] = {"reason": escalation, "at": now, "source": "staff"}
+        if handoff and not call.get("handoff"):
+            call["handoff"] = {**handoff, "at": now}
+        return self._view(call)
 
     def line_closed(self, session_id: str) -> dict[str, Any] | None:
         """The caller hung up or the line dropped: the call shows Ended at once. None if it never had a turn."""
         self._open_lines.discard(session_id)
+        self._controls.pop(session_id, None)
         call = self._calls.get(session_id)
         if call is None or not call.get("last_activity_at"):
             return None
@@ -217,7 +250,8 @@ class LiveCallBoard:
         call["turns"].append({
             "at": now.isoformat(),
             "caller": redact_text(str(payload.get("transcript") or "")),
-            "reply": str(payload.get("reply_text") or ""),
+            # A read-back of the caller's number is spoken to them but never shown on the board or saved.
+            "reply": str(payload.get("reply_text_private") or payload.get("reply_text") or ""),
             "tools": [{"name": tc.get("name"), "outcome": _outcome(str(tc.get("name")), tc.get("result") or {})} for tc in tools],
             "sources": [s.get("doc_id") for s in payload.get("grounded_sources") or [] if isinstance(s, dict)],
             "safety": (safety or {}).get("category"),
@@ -228,6 +262,7 @@ class LiveCallBoard:
             "last_activity_at": now.isoformat(),
             "language": payload.get("language_detected"),
             "identity_verified": bool(payload.get("identity_verified")),
+            "patient_id": payload.get("patient_id") if payload.get("identity_verified") else None,
             "journey_id": payload.get("journey_id"),
             "journey_code": payload.get("journey_code"),
             "journey_state": payload.get("journey_state"),

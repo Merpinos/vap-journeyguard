@@ -36,7 +36,7 @@ export function FaultControlPanel({
   return (
     <section
       aria-label="Fault Controls and Actions"
-      className="rounded-xl border border-line bg-card p-4 shadow-xs"
+      className="rounded-lg border border-line bg-card p-4 shadow-xs"
     >
       <h2 className="text-base font-semibold text-brand-900">2. Break & Recover Controls</h2>
       <p className="mt-1 text-xs text-muted">

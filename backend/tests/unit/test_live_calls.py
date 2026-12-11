@@ -143,3 +143,22 @@ def test_a_handoff_points_staff_to_where_they_call_back() -> None:
     )
     queued = next(n for n in call["notifications"] if n["channel"] == "Queue")
     assert "Callers waiting for a person" in queued["text"]
+
+
+def test_front_desk_actions_are_recorded_on_the_card_and_reach_an_open_line():
+    import asyncio
+
+    from app.voice_agent.live_calls import LiveCallBoard
+
+    board = LiveCallBoard()
+    board.record_turn(payload={"session_id": "web-a", "transcript": "hi", "reply_text": "Hello"}, latencies={})
+    assert board.send_control("web-a", {"action": "end"}) is False  # no open line yet
+    controls = board.line_opened("web-a")
+    assert board.send_control("web-a", {"action": "escalate", "message": "m"}) is True
+    assert controls.get_nowait()["action"] == "escalate"
+    card = board.note_staff_action("web-a", action="escalate", by="desk-1", escalation="Escalated by the front desk")
+    assert card["escalation"]["source"] == "staff" and card["staff_actions"][0]["by"] == "desk-1"
+    assert board.note_staff_action("unknown", action="end", by="desk-1") is None
+    board.line_closed("web-a")
+    assert board.send_control("web-a", {"action": "end"}) is False
+    assert isinstance(controls, asyncio.Queue)

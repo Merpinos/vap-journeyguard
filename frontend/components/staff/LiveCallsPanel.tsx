@@ -245,7 +245,7 @@ function CallRow({
 export function LiveCallsPanel({ calls, handoffs = [], onOpenJourney }: LiveCallsPanelProps) {
   const active = calls.filter((c) => c.status === "ACTIVE").length;
   return (
-    <section className="overflow-hidden rounded-xl border border-line bg-card shadow-sm">
+    <section className="overflow-hidden rounded-lg border border-line bg-card shadow-sm">
       <header className="flex items-center justify-between border-b border-line-soft px-5 py-4">
         <h2 className="flex items-center gap-2 text-lg font-bold text-brand-900">
           <PhoneCall className="h-5 w-5 text-cobalt" aria-hidden /> Live Calls

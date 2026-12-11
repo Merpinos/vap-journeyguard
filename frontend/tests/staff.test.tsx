@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import axe from "axe-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import JourneyGuardOverviewPage from "@/app/journeyguard/page";
+import JourneyGuardOverviewPage from "@/app/journeyguard/reliability/page";
 import FailureSimulationLabPage from "@/app/journeyguard/lab/page";
 import RecoveryLogsPage from "@/app/journeyguard/logs/page";
 import HospitalStaffDashboardPage from "@/app/journeyguard/staff/page";

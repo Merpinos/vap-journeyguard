@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -8,6 +9,7 @@ from sqlalchemy import text
 
 from app.journeyguard.config import settings
 from app.journeyguard.routes.appointments import router as appointments_router
+from app.journeyguard.routes.console import router as console_router
 from app.journeyguard.routes.dashboard import router as dashboard_router
 from app.journeyguard.routes.escalations import router as escalations_router
 from app.journeyguard.routes.front_desk import router as front_desk_router
@@ -73,7 +75,21 @@ async def _check_dependencies() -> dict[str, bool]:
     return results
 
 
+def _voice_logs() -> None:
+    """Show the voice agent's own INFO logs (speech-to-text segments, turn-taking decisions, phone capture outcomes,
+    sessions restored) next to uvicorn's. They carry no phone numbers or caller words: see each log call."""
+    voice = logging.getLogger("app.voice_agent")
+    if voice.level == logging.NOTSET:
+        voice.setLevel(logging.INFO)
+    if not logging.getLogger().handlers and not voice.handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(levelname)s:     %(name)s %(message)s"))
+        voice.addHandler(handler)
+        voice.propagate = False
+
+
 def create_app() -> FastAPI:
+    _voice_logs()
     app = FastAPI(title="VAP JourneyGuard API", version="1.0.0", lifespan=_lifespan)
     app.add_middleware(
         CORSMiddleware,
@@ -99,6 +115,7 @@ def create_app() -> FastAPI:
         app.include_router(voice_router)
         app.include_router(webhooks_router)
         app.include_router(dashboard_router)
+        app.include_router(console_router)
         app.include_router(ws_router)
         app.include_router(telephony_router)
         app.include_router(web_call_router)
