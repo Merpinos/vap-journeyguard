@@ -72,9 +72,11 @@ export default function JourneyGuardLayout({ children }: { children: ReactNode }
       >
         <div className="flex h-16 items-center justify-between border-b border-white/10 px-4">
           <Link href="/journeyguard" className="flex items-center gap-3 min-w-0">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-vermilion text-white">
-              <ShieldAlert className="h-4 w-4" aria-hidden="true" />
-            </span>
+            <img
+              src="/logo.png"
+              alt="VAP JourneyGuard logo"
+              className="h-9 w-9 shrink-0 rounded-lg object-cover bg-white/10"
+            />
             {!collapsed && (
               <div className="min-w-0">
                 <p className="truncate text-sm font-bold leading-tight">VAP JourneyGuard</p>
@@ -139,9 +141,11 @@ export default function JourneyGuardLayout({ children }: { children: ReactNode }
           <div className="relative flex w-72 max-w-[85vw] flex-col bg-brand-900 text-white shadow-xl">
             <div className="flex h-14 items-center justify-between border-b border-white/10 px-4">
               <div className="flex items-center gap-2.5">
-                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-vermilion text-white">
-                  <ShieldAlert className="h-4 w-4" aria-hidden="true" />
-                </span>
+                <img
+                  src="/logo.png"
+                  alt="VAP JourneyGuard logo"
+                  className="h-8 w-8 shrink-0 rounded-lg object-cover bg-white/10"
+                />
                 <span className="text-sm font-bold">VAP JourneyGuard</span>
               </div>
               <button
