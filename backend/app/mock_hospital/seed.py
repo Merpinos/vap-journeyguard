@@ -47,7 +47,7 @@ async def ensure_rolling_slots(days: int = 7) -> int:
         if rows:
             await conn.executemany(
                 "INSERT INTO mock_hospital.slots (slot_id, doctor_id, starts_at, status) "
-                "VALUES ($1, $2, $3, 'OPEN') ON CONFLICT (slot_id) DO NOTHING",
+                "VALUES ($1, $2, $3, 'OPEN') ON CONFLICT DO NOTHING",
                 rows,
             )
         return len(rows)

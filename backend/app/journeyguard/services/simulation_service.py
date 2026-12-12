@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 
 import asyncpg
 from sqlalchemy import delete, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -31,6 +32,7 @@ from app.journeyguard.services.recovery_service import RecoveryService
 from app.journeyguard.services.report_service import ReportService
 from app.journeyguard.simulation.assertions import evaluate_assertions
 from app.journeyguard.simulation.faults import apply_fault, clear_fault
+from app.journeyguard.simulation.lab_records import lab_slot_start
 from app.journeyguard.simulation.scenarios import SCENARIOS, SCENARIO_MAP
 
 
@@ -536,16 +538,19 @@ class SimulationService:
         finally:
             await conn.close()
 
+        # The lab slot gets its own far-future time: the hospital allows one slot per doctor per start time,
+        # and a lab run must never occupy (or appear in) a real doctor's OPD day.
+        for attempt in range(5):
+            try:
+                async with self.sim_session_factory() as sim:
+                    sim.add(MockSlot(slot_id=slot_id, doctor_id=doc_id, starts_at=lab_slot_start(), status="OPEN"))
+                    await sim.commit()
+                break
+            except IntegrityError:
+                if attempt == 4:
+                    raise
         async with self.sim_session_factory() as sim:
             await sim.execute(update(MockFaultConfig).values(mode="NONE", delay_ms=0, run_id=None))
-            sim.add(
-                MockSlot(
-                    slot_id=slot_id,
-                    doctor_id=doc_id,
-                    starts_at=datetime(2026, 12, 12, 10, 0, tzinfo=timezone.utc),
-                    status="OPEN",
-                )
-            )
             sim.add(
                 MockLabReport(
                     report_id=report_id,

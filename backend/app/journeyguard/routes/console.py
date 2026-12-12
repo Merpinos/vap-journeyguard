@@ -19,6 +19,7 @@ from sqlalchemy import text
 from app.journeyguard.deps.auth import Actor, require_roles
 from app.journeyguard.deps.services import get_gateway, get_uow_factory
 from app.journeyguard.gateways.hospital_gateway import HospitalGateway
+from app.journeyguard.simulation.lab_records import SQL_NOT_SIM_PATIENT, is_sim_slot
 from app.journeyguard.uow import UnitOfWorkFactory
 
 router = APIRouter(prefix="/api/jg/v1/console", tags=["console"])
@@ -62,7 +63,7 @@ def _iso(value: Any) -> str | None:
 async def _doctors_and_slots(gateway: HospitalGateway) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Doctors and their slots, from the hospital. Empty lists if the hospital cannot be reached."""
     try:
-        slots = await gateway.list_slots(doctor_id=None)
+        slots = [s for s in await gateway.list_slots(doctor_id=None) if not is_sim_slot(s)]
     except Exception:
         return [], []
     doctors: dict[str, dict[str, Any]] = {}
@@ -103,6 +104,7 @@ async def patient_directory(
     )
     where = f"""
         ({filters})
+        AND p.patient_id {SQL_NOT_SIM_PATIENT}
         AND (:q = '' OR p.full_name ILIKE :like OR p.patient_id ILIKE :like OR j.journey_code ILIKE :like
              OR (length(:q) = 4 AND right(p.phone, 4) = :q))
     """
@@ -218,7 +220,7 @@ async def _appointments_between(uow: Any, start: datetime, end: datetime, doctor
     rows = (
         await uow.session.execute(
             text(
-                """
+                f"""
                 SELECT ar.request_id, ar.patient_id, p.full_name, ar.doctor_id, ar.slot_id, ar.slot_start, ar.status,
                        ar.verified, ar.kind, ar.hospital_appointment_id, ar.created_at,
                        j.journey_id, j.journey_code, j.state AS journey_state
@@ -226,6 +228,7 @@ async def _appointments_between(uow: Any, start: datetime, end: datetime, doctor
                 LEFT JOIN public.patients p ON p.patient_id = ar.patient_id
                 LEFT JOIN journeyguard.patient_journeys j ON j.journey_id = ar.journey_id
                 WHERE ar.slot_start >= :start AND ar.slot_start < :end AND ar.status <> 'REJECTED'
+                  AND ar.patient_id {SQL_NOT_SIM_PATIENT}
                   AND (CAST(:doctor AS text) IS NULL OR ar.doctor_id = :doctor)
                 ORDER BY ar.slot_start, ar.created_at
                 """

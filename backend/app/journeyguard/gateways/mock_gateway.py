@@ -15,6 +15,16 @@ from app.journeyguard.gateways.hospital_gateway import (
 )
 
 
+def _hospital_code(r: httpx.Response) -> str | None:
+    """The hospital's machine-readable refusal code, e.g. SLOT_TAKEN, if its JSON body carries one."""
+    try:
+        body = r.json()
+    except ValueError:
+        return None
+    code = body.get("code") if isinstance(body, dict) else None
+    return str(code) if isinstance(code, str) and code.isupper() and len(code) <= 40 else None
+
+
 class MockHospitalGateway:
     """HTTP gateway talking to the mock hospital API behind HospitalGateway."""
 
@@ -51,7 +61,13 @@ class MockHospitalGateway:
             body = r.json()
             return Confirmed(body["appointment_id"], body)
         if r.status_code == 409:
-            return Rejected("SLOT_TAKEN")
+            return Rejected(_hospital_code(r) or "SLOT_TAKEN")
+        if r.status_code in (404, 422):
+            # A definite refusal (no such slot or doctor, slot of another doctor) is final: retrying cannot fix it.
+            # Without the hospital's own code (say, a wrong base URL) the outcome stays unknown.
+            code = _hospital_code(r)
+            if code:
+                return Rejected(code)
         if r.status_code == 503:
             return Unavailable("HTTP_503")
         return Unknown(f"HTTP_{r.status_code}")

@@ -32,7 +32,11 @@ from app.journeyguard.services.queue import EventBusAndQueue
 from app.journeyguard.workflow.guards import TransitionContext
 from app.journeyguard.workflow.state_machine import compute_backoff_delay, derive_key
 from app.journeyguard.workflow.states import MOVABLE_STATES
-from app.journeyguard.services.timefmt import ist_facts
+from app.journeyguard.services.timefmt import ist_facts, to_ist
+from app.journeyguard.simulation.lab_records import is_sim_slot
+
+# Hospital refusals that mean "this time cannot be had", as opposed to "the system is down".
+SLOT_REFUSALS = {"SLOT_TAKEN": "T-SLOT-TAKEN"}
 
 
 @dataclass
@@ -56,6 +60,8 @@ class BookingResult:
     next_retry_at: datetime | None
     template_id: str
     facts: dict[str, Any]
+    reason: str | None = None
+    alternatives: list[dict[str, Any]] | None = None
 
     @classmethod
     def from_request(
@@ -87,7 +93,8 @@ class BookingResult:
             tpl = "T-HUMAN-REVIEW"
             facts = {}
         elif req.status == "REJECTED":
-            tpl = "T-SERVICE-DOWN"
+            # Rejected is final: never tell the caller we will keep trying (that is T-SERVICE-DOWN).
+            tpl = SLOT_REFUSALS.get(str(req.last_error_code or ""), "T-SLOT-UNAVAILABLE")
             facts = {}
         else:
             tpl = "T-PENDING-VERIFY"
@@ -104,6 +111,7 @@ class BookingResult:
             next_retry_at=next_retry_at,
             template_id=tpl,
             facts=facts,
+            reason=req.last_error_code if req.status in ("REJECTED", "PENDING_RETRY", "UNKNOWN_OUTCOME", "NEEDS_HUMAN") else None,
         )
 
     def to_response(self) -> dict[str, Any]:
@@ -117,7 +125,13 @@ class BookingResult:
             "appointment": self.appointment,
             "next_retry_at": self.next_retry_at.isoformat() if self.next_retry_at else None,
             "voice": {"template_id": self.template_id, "facts": self.facts},
+            "reason": self.reason,
+            "alternatives": self.alternatives,
         }
+
+
+class _SlotHeld(Exception):
+    """Another patient's booking for this slot is already in flight (uq_inflight_request_per_slot)."""
 
 
 class BookingService:
@@ -176,6 +190,88 @@ class BookingService:
         )
 
     async def request_booking(self, journey_id: UUID, actor: Actor, cmd: BookCommand) -> BookingResult:
+        """Book a slot. Many callers may race for one slot: exactly one gets it.
+
+        The database lets only one patient's request be in flight per slot, so a second caller is refused at
+        once (SlotTaken, 409) without reaching the hospital; the hospital then lets only one confirmed
+        appointment exist per slot and one slot per doctor and time. A caller who loses either race gets
+        the nearest bookable alternatives, and nothing is booked for them.
+        """
+        try:
+            result = await self._request_booking(journey_id, actor, cmd)
+        except _SlotHeld:
+            await self._record_slot_refusal(journey_id, actor, cmd)
+            raise SlotTaken(
+                "Another patient is booking this slot right now",
+                details={
+                    "slot_id": cmd.slot_id,
+                    "doctor_id": cmd.doctor_id,
+                    "alternatives": await self.slot_alternatives(cmd.slot_id, cmd.doctor_id),
+                },
+            )
+        if result.status == "REJECTED":
+            result.alternatives = await self.slot_alternatives(cmd.slot_id, cmd.doctor_id)
+        return result
+
+    async def _record_slot_refusal(self, journey_id: UUID, actor: Actor, cmd: BookCommand) -> None:
+        async with self.uow() as uow:
+            j = await uow.journeys.lock(journey_id)
+            if j is not None:
+                await uow.events.append(
+                    j,
+                    "SLOT_HELD_BY_ANOTHER_PATIENT",
+                    actor=actor,
+                    source="IDEMPOTENCY",
+                    payload={"slot_id": cmd.slot_id, "doctor_id": cmd.doctor_id},
+                )
+
+    async def slot_alternatives(self, slot_id: str, doctor_id: str, limit: int = 3) -> list[dict[str, Any]]:
+        """The nearest bookable times to a slot the caller could not have.
+
+        Up to two with the same doctor and one with another doctor of the same department, closest in time
+        first. Never the refused slot, a past time, a Simulation Lab slot, or a slot another patient's
+        booking is holding.
+        """
+        try:
+            slots = await self.gateway.list_slots(doctor_id=None)
+        except Exception:
+            return []
+        async with self.uow() as uow:
+            held = await uow.requests.inflight_slot_ids()
+        now = datetime.now(timezone.utc)
+        refused = next((s for s in slots if s.get("slot_id") == slot_id), None) or {}
+        anchor = to_ist(refused.get("starts_at")) or now
+        department = refused.get("department")
+
+        def start(s: dict[str, Any]) -> datetime | None:
+            return to_ist(s.get("starts_at"))
+
+        bookable = [
+            s for s in slots
+            if s.get("status") == "OPEN" and s.get("slot_id") != slot_id and s.get("slot_id") not in held
+            and not is_sim_slot(s) and (start(s) or now) > now
+        ]
+        closeness = lambda s: abs(((start(s) or now) - anchor).total_seconds())  # noqa: E731
+        same_doctor = sorted((s for s in bookable if s.get("doctor_id") == doctor_id), key=closeness)
+        colleagues = sorted(
+            (s for s in bookable if s.get("doctor_id") != doctor_id and department and s.get("department") == department),
+            key=closeness,
+        )
+        picks = same_doctor[:2] + colleagues[:1]
+        picks += [s for s in same_doctor[2:] + colleagues[1:]][: max(0, limit - len(picks))]
+        out = []
+        for s in picks[:limit]:
+            out.append({
+                "slot_id": s.get("slot_id"),
+                "doctor_id": s.get("doctor_id"),
+                "doctor_name": s.get("doctor_name"),
+                "department": s.get("department"),
+                "starts_at": s.get("starts_at"),
+                **ist_facts(s.get("starts_at")),
+            })
+        return out
+
+    async def _request_booking(self, journey_id: UUID, actor: Actor, cmd: BookCommand) -> BookingResult:
         if cmd.kind == "FOLLOW_UP":
             # Fresh lab check (D1) before creating any follow-up request
             async with self.uow() as uow_check:
@@ -206,6 +302,7 @@ class BookingService:
 
             epoch = await uow.requests.next_epoch(j.journey_id, cmd.kind, cmd.slot_id)
             key = derive_key(j.journey_id, cmd.kind, cmd.doctor_id, cmd.slot_id, epoch)
+            # Without a time from the caller this is a placeholder; the hospital's confirmed time replaces it.
             slot_start = cmd.slot_start or datetime(2026, 12, 9, 10, 0, tzinfo=timezone.utc)
             fields = dict(
                 journey_id=j.journey_id,
@@ -215,6 +312,9 @@ class BookingService:
                 slot_id=cmd.slot_id,
                 slot_start=slot_start,
                 idempotency_key=key,
+                # Inserted as SUBMITTING (not RECEIVED) so the one-in-flight-request-per-slot index refuses a
+                # racing second patient right here, inside the savepoint, rather than at commit.
+                status="SUBMITTING",
             )
             try:
                 async with uow.nested():
@@ -222,7 +322,9 @@ class BookingService:
             except IntegrityError:
                 req = await uow.requests.active_for_slot(j.patient_id, cmd.slot_id)
                 if req is None:
-                    raise
+                    if await uow.requests.inflight_for_slot(cmd.slot_id) is None:
+                        raise
+                    raise _SlotHeld()
                 created = False
 
             if not created:
@@ -385,6 +487,9 @@ class BookingService:
                         # Clean up synthetic helper row if just created above
                         await uow.recovery.close(ol, outcome="RECOVERED", action="CONFIRMED")
             elif isinstance(outcome, Rejected):
+                # Parked for retry or verification, or found by a background job: the caller was told we would
+                # keep trying and is no longer on the line, so a person must call them back with another time.
+                caller_gone = req.status in ("PENDING_RETRY", "UNKNOWN_OUTCOME") or getattr(actor, "role", "") == "worker"
                 req.status = "REJECTED"
                 req.last_error_code = outcome.code
                 req.updated_at = datetime.now(timezone.utc)
@@ -407,6 +512,31 @@ class BookingService:
                         cid=req.request_id,
                     )
                 await uow.tasks.close_for_request(req.request_id)
+                if caller_gone:
+                    j.needs_human = True
+                    if j.state in ("SERVICE_UNAVAILABLE", "PENDING_VERIFICATION", "RECOVERY_IN_PROGRESS"):
+                        await self.mover.move(
+                            uow,
+                            j,
+                            "HUMAN_REVIEW_REQUIRED",
+                            actor,
+                            event="BOOKING_REFUSED_AFTER_RETRY",
+                            cid=req.request_id,
+                            payload={"error_code": outcome.code},
+                        )
+                    await uow.tasks.create_unique(
+                        j,
+                        "STAFF_REVIEW",
+                        dedupe=f"STAFF-REVIEW:REFUSED:{req.request_id}",
+                        status="NEEDS_HUMAN",
+                        request_id=req.request_id,
+                        payload={
+                            "reason": outcome.code,
+                            "template_id": "T-HUMAN-REVIEW",
+                            "note": "The hospital refused this slot after the caller was told we would keep trying. "
+                                    "Call them back and offer another time.",
+                        },
+                    )
             elif isinstance(outcome, Unavailable):
                 req.status = "PENDING_RETRY"
                 req.last_error_code = outcome.code

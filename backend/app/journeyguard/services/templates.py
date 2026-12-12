@@ -6,6 +6,8 @@ TEMPLATES: dict[str, str] = {
     "T-RECOVERED-RESUME": "Welcome back. Your call was cut off before the booking was finished. Nothing has been booked yet. Shall I continue with {doctor} on {date} at {time}?",
     "T-ALREADY-BOOKED": "You already have this appointment: {doctor} on {date} at {time}. I have not booked it again.",
     "T-SERVICE-DOWN": "I could not reach the hospital booking system just now. Your request is saved, but it is not booked yet. I will keep trying and tell you as soon as it is confirmed.",
+    "T-SLOT-TAKEN": "Sorry, that time was booked by another patient just a moment ago. Nothing has been booked for you yet. Let me offer you the nearest free times.",
+    "T-SLOT-UNAVAILABLE": "That time cannot be booked. Nothing has been booked for you yet. Let me find you another time.",
     "T-PENDING-VERIFY": "I am still checking whether your booking went through. I will only confirm it once the hospital has.",
     "T-LATE-CONFIRMED": "Good news: your appointment with {doctor} on {date} at {time} is now confirmed.",
     "T-REPORT-PENDING": "Your {test} report is not ready yet. I have saved your follow-up request and will contact you when it is ready.",

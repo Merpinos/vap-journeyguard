@@ -528,6 +528,76 @@ def spoken_day_label(day_iso: str, *, today: date | None = None) -> str:
     return pretty
 
 
+def _spoken_when(starts_at: Any, *, today: date | None = None) -> str:
+    dt = to_ist(starts_at)
+    if dt is None:
+        return ""
+    return f"{spoken_day_label(dt.date().isoformat(), today=today)}, {dt.strftime('%I:%M %p').lstrip('0')}"
+
+
+_SCHEDULE_UNAVAILABLE: dict[str, Any] = {
+    "error": True,
+    "code": "SCHEDULE_UNAVAILABLE",
+    "booked": False,
+    "verified": False,
+    "next_step": (
+        "The hospital schedule could not be read just now, so nothing was booked or changed. Say so, and offer to "
+        "try again in a moment or to have the front desk call them back (escalate_to_human_staff)."
+    ),
+}
+
+
+def slot_refusal(res: Any, *, today: date | None = None) -> dict[str, Any] | None:
+    """The tool result for a booking that could not have its slot, or None if `res` is not such a refusal.
+
+    Covers both races a caller can lose: another caller's booking for the slot is still in flight
+    (JourneyGuard answers 409 SLOT_TAKEN) or the hospital confirmed someone else first (status REJECTED).
+    The caller hears that nothing is booked and the nearest free times; nothing is booked for them until they
+    choose one.
+    """
+    if not isinstance(res, dict) or res.get("verified"):
+        return None
+    code: str | None = None
+    alternatives: Any = None
+    if res.get("status") == "REJECTED":
+        code = str(res.get("reason") or "SLOT_UNAVAILABLE")
+        alternatives = res.get("alternatives")
+    elif res.get("error") and res.get("status_code") == 409:
+        err = (res.get("detail") or {}).get("error") if isinstance(res.get("detail"), dict) else None
+        if isinstance(err, dict) and err.get("code") == "SLOT_TAKEN":
+            code = "SLOT_TAKEN"
+            alternatives = (err.get("details") or {}).get("alternatives")
+    if code is None:
+        return None
+    options = [
+        {
+            "slot_id": a.get("slot_id"),
+            "doctor_id": a.get("doctor_id"),
+            "doctor_name": a.get("doctor_name"),
+            "department": a.get("department"),
+            "when": _spoken_when(a.get("starts_at"), today=today),
+        }
+        for a in (alternatives if isinstance(alternatives, list) else [])
+        if isinstance(a, dict) and a.get("slot_id")
+    ]
+    why = "That time was booked by another caller a moment ago" if code == "SLOT_TAKEN" else "That time cannot be booked"
+    offer = (
+        "offer these free times: " + "; ".join(f"{o['doctor_name']}, {o['when']}" for o in options)
+        if options
+        else "offer to find another day or time"
+    )
+    return {
+        "booked": False,
+        "verified": False,
+        "code": code,
+        "alternatives": options,
+        "next_step": (
+            f"{why}, so nothing is booked for this caller. Say that in one short sentence, then {offer}. "
+            "Book only the time the caller picks, passing its slot_id. Never say it is booked."
+        ),
+    }
+
+
 def summarize_open_slots(slots: list[dict[str, Any]], pref: str, *, limit: int = 8) -> dict[str, Any]:
     """Upcoming OPEN slots, filtered to the caller's day/time preference, each with a spoken `when` label."""
     now_ist = datetime.now(_IST).strftime("%Y-%m-%d %H:%M")
@@ -1217,11 +1287,13 @@ class VoiceReceptionistOrchestrator:
         utterance_hint: str | None = None,
     ) -> tuple[str, str, dict[str, Any] | None]:
         r = await api_client.get("/api/jg/v1/slots", headers=headers)
+        # Without the hospital's schedule there is nothing to choose from: never fall back to a made-up slot.
+        # A slot id the caller named still goes through, and the hospital decides.
         if r.status_code >= 400:
-            return (doctor_id or "DOC-200", slot_id or "SLOT-200-A", None)
+            return (doctor_id or "", slot_id or "", None)
         all_slots: list[dict[str, Any]] = r.json().get("slots") or []
         if not all_slots:
-            return (doctor_id or "DOC-200", slot_id or "SLOT-200-A", None)
+            return (doctor_id or "", slot_id or "", None)
 
         by_id = {s["slot_id"]: s for s in all_slots}
         hint_text = " ".join(p for p in [doctor_name or "", department or "", preferred_time or "", utterance_hint or ""] if p).lower()
@@ -1514,6 +1586,8 @@ class VoiceReceptionistOrchestrator:
                 slot_id=args.get("slot_id"),
                 preferred_time=args.get("preferred_time"),
             )
+            if not (resolved_doc and resolved_slot):
+                return dict(_SCHEDULE_UNAVAILABLE)
             mismatch = None if first_available else await self._preference_mismatch(api_client, headers, st, args, resolved_meta)
             if mismatch:
                 return mismatch
@@ -1521,10 +1595,23 @@ class VoiceReceptionistOrchestrator:
                 jid,
                 doctor_id=resolved_doc,
                 slot_id=resolved_slot,
+                slot_start=(resolved_meta or {}).get("starts_at"),
                 kind=kind if kind in ("INITIAL", "FOLLOW_UP") else "INITIAL",
                 report_id=report_id,
                 session_id=st.jg_session_id,
             )
+            refusal = slot_refusal(res)
+            if refusal is not None:
+                log_flow(st, "booking_refused", code=refusal["code"], slot=resolved_slot,
+                         alternatives=len(refusal["alternatives"]))
+                return {
+                    **{k: v for k, v in res.items() if k not in ("detail", "alternatives")},
+                    **refusal,
+                    "requested": resolved_meta and {
+                        "doctor_name": resolved_meta.get("doctor_name"),
+                        "when": _spoken_when(resolved_meta.get("starts_at")),
+                    },
+                }
             if isinstance(res, dict) and "ACTIVE_BOOKING_EXISTS" in json.dumps(res.get("detail") or {}):
                 res["next_step"] = (
                     "The caller already has an active appointment and only one is allowed. If they want a different "
@@ -1584,6 +1671,8 @@ class VoiceReceptionistOrchestrator:
                 slot_id=args.get("new_slot_id"),
                 preferred_time=args.get("preferred_time"),
             )
+            if not (resolved_doc and resolved_slot):
+                return dict(_SCHEDULE_UNAVAILABLE)  # before cancelling: the caller keeps their appointment
             if resolved_slot == original.get("slot_id"):
                 return {"error": True, "code": "SAME_SLOT", "message": "That is already the caller's booked slot."}
             mismatch = await self._preference_mismatch(api_client, headers, st, args, resolved_meta)
@@ -1599,11 +1688,52 @@ class VoiceReceptionistOrchestrator:
                 jid,
                 doctor_id=resolved_doc,
                 slot_id=resolved_slot,
+                slot_start=(resolved_meta or {}).get("starts_at"),
                 kind="INITIAL",
                 session_id=st.jg_session_id,
             )
             if isinstance(booked, dict) and booked.get("verified"):
                 st.pending_request, st.pending_dirty, st.recalled_request = None, True, None
+            refusal = slot_refusal(booked)
+            if refusal is not None:
+                # Another caller took the new time between choosing and booking. The old appointment was released
+                # a moment ago: take it back at once, so a reschedule never leaves the caller with nothing.
+                restored = await bridge.book_appointment(
+                    jid,
+                    doctor_id=str(original.get("doctor_id") or ""),
+                    slot_id=str(original.get("slot_id") or ""),
+                    kind="INITIAL",
+                    session_id=st.jg_session_id,
+                )
+                kept = isinstance(restored, dict) and bool(restored.get("verified"))
+                log_flow(st, "reschedule_refused", code=refusal["code"], original_kept=kept)
+                return {
+                    "rescheduled": False,
+                    "original_kept": kept,
+                    "cancelled_request_id": cancel_req,
+                    "new_booking": {k: v for k, v in booked.items() if k != "detail"},
+                    "restored_booking": restored,
+                    "alternatives": refusal["alternatives"],
+                    "next_step": (
+                        (
+                            "The new time was taken by another caller a moment ago, so it was not booked. The caller's "
+                            "ORIGINAL appointment is still booked, unchanged: say so first. "
+                        )
+                        if kept
+                        else (
+                            "The new time was taken by another caller a moment ago and the original appointment could "
+                            "not be kept either: nothing is booked now. Apologise, and call escalate_to_human_staff so "
+                            "the desk calls them back. "
+                        )
+                    )
+                    + (
+                        "Then offer these free times: "
+                        + "; ".join(f"{o['doctor_name']}, {o['when']}" for o in refusal["alternatives"])
+                        + ". To move to one, call reschedule_appointment with its slot_id as new_slot_id."
+                        if refusal["alternatives"]
+                        else "Offer to look for another time."
+                    ),
+                }
             return {
                 "cancelled_request_id": cancel_req,
                 "new_booking": booked,
@@ -2147,6 +2277,20 @@ class VoiceReceptionistOrchestrator:
                 st=st,
             )
             tool_calls.append({"name": "book_appointment", "result": booked})
+            if booked.get("booked") is False and isinstance(booked.get("alternatives"), list):
+                options = "; ".join(f"{o['doctor_name']}, {o['when']}" for o in booked["alternatives"])
+                spoken = (
+                    "Sorry, that time was just booked by another patient. Nothing has been booked for you."
+                    if booked.get("code") == "SLOT_TAKEN"
+                    else "That time cannot be booked. Nothing has been booked for you."
+                ) + (f" Free times: {options}." if options else "")
+                return spoken, tool_calls, kb_hits
+            if booked.get("error"):
+                spoken = (
+                    "I could not complete that booking just now. Please try again in a moment, "
+                    "or I can ask the front desk to call you back."
+                )
+                return spoken, tool_calls, kb_hits
             spoken = str(booked.get("spoken_text") or "Your request is saved.")
             if booked.get("verified") and slot_meta:
                 spoken = (
