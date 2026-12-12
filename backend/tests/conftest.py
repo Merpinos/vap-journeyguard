@@ -29,6 +29,7 @@ from app.journeyguard.services.queue import EventBusAndQueue
 from app.journeyguard.services.recovery_service import RecoveryService
 from app.journeyguard.services.report_service import ReportService
 from app.journeyguard.services.simulation_service import SimulationService
+from app.journeyguard.simulation.lab_records import lab_slot_start
 from app.journeyguard.uow import UnitOfWorkFactory
 from app.main import create_app
 
@@ -128,6 +129,22 @@ async def harness():
         await uow_factory.dispose()
 
 
+async def insert_lab_slot(conn: asyncpg.Connection, slot_id: str, doctor_id: str = "DOC-200") -> None:
+    """An OPEN test slot at its own far-future time (one slot per doctor per time is enforced)."""
+    for attempt in range(5):
+        try:
+            await conn.execute(
+                "INSERT INTO mock_hospital.slots (slot_id, doctor_id, starts_at, status) VALUES ($1, $2, $3, 'OPEN')",
+                slot_id,
+                doctor_id,
+                lab_slot_start(),
+            )
+            return
+        except asyncpg.UniqueViolationError:
+            if attempt == 4:
+                raise
+
+
 async def seed_isolated_patient_and_slot() -> tuple[str, str, str]:
     """Create an isolated patient, slot, and lab report for concurrent/destructive tests."""
     suffix = uuid4().hex[:8].upper()
@@ -141,10 +158,7 @@ async def seed_isolated_patient_and_slot() -> tuple[str, str, str]:
             pat_id,
             f"Test Patient {suffix}",
         )
-        await conn.execute(
-            "INSERT INTO mock_hospital.slots (slot_id, doctor_id, starts_at, status) VALUES ($1, 'DOC-200', '2026-12-09 10:00+05:30', 'OPEN')",
-            slot_id,
-        )
+        await insert_lab_slot(conn, slot_id)
         await conn.execute(
             "INSERT INTO mock_hospital.lab_reports (report_id, patient_id, test_name, status, ready_at) VALUES ($1, $2, 'CBC', 'PENDING', NULL)",
             report_id,

@@ -98,7 +98,7 @@ async def _idempotent_replay(session: AsyncSession, existing: MockAppointment, i
 async def _slot_taken(session: AsyncSession, idempotency_key: str) -> JSONResponse:
     await log_request(session, "appointments", "POST", idempotency_key, 409, "SLOT_TAKEN")
     await session.commit()
-    return JSONResponse(status_code=409, content={"detail": "Slot already booked"})
+    return JSONResponse(status_code=409, content={"detail": "Slot already booked", "code": "SLOT_TAKEN"})
 
 
 async def _commit_or_conflict(session: AsyncSession, idempotency_key: str) -> JSONResponse | None:
@@ -175,7 +175,15 @@ async def create_appointment(
     if slot is None:
         await log_request(session, "appointments", "POST", idempotency_key, 404, "SLOT_NOT_FOUND")
         await session.commit()
-        return JSONResponse(status_code=404, content={"detail": "Slot not found"})
+        return JSONResponse(status_code=404, content={"detail": "Slot not found", "code": "SLOT_NOT_FOUND"})
+    if slot.doctor_id != body.doctor_id:
+        # A slot belongs to one doctor: booking it under another would put two patients with one doctor.
+        await log_request(session, "appointments", "POST", idempotency_key, 422, "SLOT_DOCTOR_MISMATCH")
+        await session.commit()
+        return JSONResponse(
+            status_code=422,
+            content={"detail": "This slot belongs to another doctor", "code": "SLOT_DOCTOR_MISMATCH"},
+        )
     if slot.status != "OPEN":
         # A concurrent request with the same key may have booked this slot while we waited for the lock.
         same_key = await _find_by_client_ref(session, idempotency_key)
@@ -189,7 +197,7 @@ async def create_appointment(
     if doc is None:
         await log_request(session, "appointments", "POST", idempotency_key, 404, "DOCTOR_NOT_FOUND")
         await session.commit()
-        return JSONResponse(status_code=404, content={"detail": "Doctor not found"})
+        return JSONResponse(status_code=404, content={"detail": "Doctor not found", "code": "DOCTOR_NOT_FOUND"})
 
     appt_id = f"APT-{uuid4().hex[:6].upper()}"
     appt = MockAppointment(

@@ -25,6 +25,7 @@ from app.journeyguard.schemas.journeys import (
 from app.journeyguard.schemas.appointments import TaskActionIn
 from app.journeyguard.services.booking_service import BookingService
 from app.journeyguard.services.templates import CONFIRMATION_TEMPLATES, PATIENT_STATE_LABELS
+from app.journeyguard.simulation.lab_records import is_sim_slot
 from app.journeyguard.uow import UnitOfWorkFactory
 from app.journeyguard.workflow.next_actions import compute_next_actions
 
@@ -152,9 +153,23 @@ async def list_available_slots(
     only_open: bool = False,
     actor: Actor = Depends(require_roles("patient", "caregiver", "voice_agent", "staff", "admin", "judge")),
     gateway: HospitalGateway = Depends(get_gateway),
+    uow_factory: UnitOfWorkFactory = Depends(get_uow_factory),
 ) -> dict[str, Any]:
-    """Fetch doctor appointment slots via HospitalGateway with IST formatting."""
-    slots = [_enrich_slot_ist(s) for s in await gateway.list_slots(doctor_id=doctor_id)]
+    """Fetch doctor appointment slots via HospitalGateway with IST formatting.
+
+    A slot the hospital still shows OPEN but another patient's booking is waiting on (sent, being retried or
+    verified) is reported as HELD, so it is never offered to a second caller. Simulation Lab slots are left out.
+    """
+    async with uow_factory() as uow:
+        held = await uow.requests.inflight_slot_ids()
+    slots = []
+    for raw in await gateway.list_slots(doctor_id=doctor_id):
+        if is_sim_slot(raw):
+            continue
+        slot = _enrich_slot_ist(raw)
+        if slot.get("status") == "OPEN" and slot.get("slot_id") in held:
+            slot["status"] = "HELD"
+        slots.append(slot)
     if department:
         dept_l = department.strip().lower()
         # Whole-name match: a substring test would let "ENT" match "GastroENTerology".

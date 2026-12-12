@@ -9,6 +9,9 @@ from app.journeyguard.models import AppointmentRequest
 
 OPEN_REQUEST_STATUSES = ("RECEIVED", "SUBMITTING", "PENDING_RETRY", "UNKNOWN_OUTCOME")
 ACTIVE_REQUEST_STATUSES = ("RECEIVED", "SUBMITTING", "CONFIRMED", "PENDING_RETRY", "UNKNOWN_OUTCOME")
+# Sent to the hospital, or being retried or verified: the outcome is not known yet, so the slot is held for this
+# patient. The database allows one such request per slot (uq_inflight_request_per_slot, migration jg_0005).
+INFLIGHT_REQUEST_STATUSES = ("SUBMITTING", "PENDING_RETRY", "UNKNOWN_OUTCOME")
 
 
 class RequestRepo:
@@ -44,6 +47,24 @@ class RequestRepo:
                 )
             )
         ).scalar_one_or_none()
+
+    async def inflight_for_slot(self, slot_id: str) -> AppointmentRequest | None:
+        """The request holding this slot while its outcome is pending, if any (at most one, by the unique index)."""
+        return (
+            await self.s.execute(
+                select(AppointmentRequest).where(
+                    AppointmentRequest.slot_id == slot_id,
+                    AppointmentRequest.status.in_(INFLIGHT_REQUEST_STATUSES),
+                )
+            )
+        ).scalars().first()
+
+    async def inflight_slot_ids(self) -> set[str]:
+        """Slots held by a booking whose outcome is still pending: not to be offered to other callers."""
+        rows = await self.s.execute(
+            select(AppointmentRequest.slot_id).where(AppointmentRequest.status.in_(INFLIGHT_REQUEST_STATUSES))
+        )
+        return {str(r) for r in rows.scalars().all()}
 
     async def active_for_journey_other_slot(
         self,
