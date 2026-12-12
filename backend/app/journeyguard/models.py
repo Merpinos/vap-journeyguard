@@ -164,6 +164,22 @@ class AppointmentRequest(Base):
         self.updated_at = now
         if snapshot is not None:
             self.response_snapshot = snapshot
+            # The hospital's confirmed slot time is authoritative: callers often book without sending a time,
+            # and the queue, calendar and "upcoming appointment" all filter on slot_start.
+            confirmed_start = _parse_starts_at(snapshot.get("starts_at"))
+            if confirmed_start is not None:
+                self.slot_start = confirmed_start
+
+
+def _parse_starts_at(value: Any) -> datetime | None:
+    """A timezone-aware datetime from the hospital's ISO `starts_at`, or None if it is missing or unusable."""
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else None
 
 
 class LabReportLink(Base):
