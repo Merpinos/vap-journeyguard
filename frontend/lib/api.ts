@@ -83,11 +83,16 @@ export function clearDemoTokens(): void {
   cachedDemoTokens.clear();
 }
 
-async function requestDemoToken(role: string): Promise<string> {
+/** JSON headers plus the hosted console's access code, when it was opened from its access link. */
+function consoleHeaders(): Record<string, string> {
   const access = consoleAccessCode();
+  return { "Content-Type": "application/json", ...(access ? { "X-Console-Access": access } : {}) };
+}
+
+async function requestDemoToken(role: string): Promise<string> {
   const res = await fetch(`${API_BASE}/auth/dev-token`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", ...(access ? { "X-Console-Access": access } : {}) },
+    headers: consoleHeaders(),
     body: JSON.stringify({ role, sub: `ui-${role}`, patient_id: "PAT-1001", identity_verified: true }),
   });
   if (res.status === 403) {
@@ -232,7 +237,7 @@ export const jgApi = {
   releaseMockLabReport: async (reportId: string): Promise<void> => {
     const res = await fetch(`${API_BASE.replace(/\/api\/jg\/v1$/, "")}/mock-hospital/v1/admin/release-report`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: consoleHeaders(),
       body: JSON.stringify({ report_id: reportId }),
     });
     if (!res.ok) throw new Error(`Lab release failed (${res.status})`);

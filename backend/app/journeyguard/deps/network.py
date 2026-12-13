@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import hmac
+
 from fastapi import Request
+
+from app.journeyguard.config import settings
 
 LOCAL_HOSTS = ("127.0.0.1", "::1", "localhost")
 
@@ -22,3 +26,10 @@ def is_local_request(request: Request) -> bool:
     direct = request.client.host if request.client else ""
     host = (request.headers.get("host") or "").rsplit(":", 1)[0].strip("[]")
     return direct in LOCAL_HOSTS and host in LOCAL_HOSTS and not request.headers.get("x-forwarded-for")
+
+
+def has_console_access(request: Request) -> bool:
+    """Sent by a hosted console opened from its private link (CONSOLE_ACCESS_CODE). Unset means nobody has it."""
+    code = settings.CONSOLE_ACCESS_CODE
+    given = request.headers.get("x-console-access", "")
+    return bool(code) and hmac.compare_digest(given.encode(), code.encode())

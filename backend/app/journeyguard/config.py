@@ -66,6 +66,11 @@ class JGSettings(BaseSettings):
     # Hosted console (visitors reach it over the internet, not on this machine): the console asks for its demo tokens
     # with this code, which the private link carries once (/?access=...). Empty means only this machine gets tokens.
     CONSOLE_ACCESS_CODE: str = ""
+    # Public deployment (the API itself faces the internet, e.g. on Render): the mock hospital, which has no sign-in,
+    # and the API docs answer only this machine, apart from the console's lab-release step with its access code.
+    PUBLIC_DEPLOYMENT: bool = False
+    # Extra browser origins allowed to call the API, comma-separated (the hosted console's address).
+    CORS_ORIGINS: str = ""
 
     # Desk phone alerts (ntfy, free, no account): when the receptionist hands a caller to a person or raises an
     # emergency, the front-desk phone gets a push with a call-back button. Off unless DESK_ALERT_NTFY_TOPIC is set.

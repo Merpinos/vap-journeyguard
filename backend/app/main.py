@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from app.journeyguard.config import settings
+from app.journeyguard.deps.public_deployment import PublicDeploymentGuard
 from app.journeyguard.routes.appointments import router as appointments_router
 from app.journeyguard.routes.console import router as console_router
 from app.journeyguard.routes.dashboard import router as dashboard_router
@@ -91,9 +92,11 @@ def _voice_logs() -> None:
 def create_app() -> FastAPI:
     _voice_logs()
     app = FastAPI(title="VAP JourneyGuard API", version="1.0.0", lifespan=_lifespan)
+    app.add_middleware(PublicDeploymentGuard)
+    hosted_origins = [o.strip().rstrip("/") for o in settings.CORS_ORIGINS.split(",") if o.strip()]
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+        allow_origins=["http://localhost:3000", "http://127.0.0.1:3000", *hosted_origins],
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],

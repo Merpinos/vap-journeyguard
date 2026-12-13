@@ -1,5 +1,4 @@
 import asyncio
-import hmac
 import json
 from typing import Any
 from uuid import UUID
@@ -10,7 +9,7 @@ from pydantic import BaseModel
 
 from app.journeyguard.config import settings
 from app.journeyguard.deps.auth import Actor, issue_token, require_roles
-from app.journeyguard.deps.network import is_local_request
+from app.journeyguard.deps.network import has_console_access, is_local_request
 from app.journeyguard.deps.services import get_simulation_service
 from app.journeyguard.schemas.errors import Forbidden
 from app.journeyguard.schemas.simulation import ActionIn, CreateRunIn, FaultIn
@@ -24,9 +23,7 @@ HOSTED_CONSOLE_ROLES = frozenset({"staff", "judge", "patient"})
 
 def _hosted_console_may_have(request: Request, role: str) -> bool:
     """A hosted console gets demo tokens only with the access code from its private link, and never an admin one."""
-    code = settings.CONSOLE_ACCESS_CODE
-    given = request.headers.get("x-console-access", "")
-    return bool(code) and role in HOSTED_CONSOLE_ROLES and hmac.compare_digest(given.encode(), code.encode())
+    return role in HOSTED_CONSOLE_ROLES and has_console_access(request)
 
 
 class DevTokenIn(BaseModel):
