@@ -22,10 +22,10 @@ import { Badge, Card, DoctorAvatar, EmptyState, ErrorNote, Kpi, Monogram, Segmen
 import { VoiceField, VoiceMode } from "@/components/console/VoiceField";
 import { durationSeconds, languageOf, toolLabel } from "@/lib/callInsight";
 import { ago, clock, consoleApi, doctorById, istDate, istDay, istTime, PLACE_PHOTOS, stateLabel } from "@/lib/console";
-import { API_BASE } from "@/lib/api";
+import { CALL_PAGE_URL } from "@/lib/api";
 import type { LiveCall } from "@/lib/types";
 
-const CALL_PAGE = `${new URL(API_BASE).origin}/call`;
+const CALL_PAGE = CALL_PAGE_URL;
 
 type Range = "today" | "7d" | "30d";
 const RANGE_LABEL: Record<Range, string> = { today: "today", "7d": "in the last 7 days", "30d": "in the last 30 days" };

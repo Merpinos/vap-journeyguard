@@ -142,6 +142,26 @@ def test_dev_tokens_are_never_issued_through_the_tunnel(web_app, monkeypatch):
     assert local.post(url, json={"role": "admin"}, headers={"X-Forwarded-For": "198.51.100.7"}).status_code == 403
     assert client.post(url, json={"role": "admin"}).status_code == 403  # another machine on the network
 
+
+def test_a_hosted_console_needs_its_access_code_and_never_gets_admin(web_app, monkeypatch):
+    """Visitors open the hosted console from its private link; the address alone hands out nothing."""
+    client, _ = web_app
+    monkeypatch.setattr(settings, "JG_ENV", "demo")
+    url = "/api/jg/v1/auth/dev-token"
+    hosted = TestClient(client.app, base_url="https://vaani.example", client=("127.0.0.1", 50000))
+    via_proxy = {"X-Forwarded-For": "198.51.100.7"}
+    monkeypatch.setattr(settings, "CONSOLE_ACCESS_CODE", "")
+    assert hosted.post(url, json={"role": "staff"}, headers={**via_proxy, "X-Console-Access": ""}).status_code == 403
+
+    monkeypatch.setattr(settings, "CONSOLE_ACCESS_CODE", "c-test")
+    assert hosted.post(url, json={"role": "staff"}, headers=via_proxy).status_code == 403
+    assert hosted.post(url, json={"role": "staff"}, headers={**via_proxy, "X-Console-Access": "wrong"}).status_code == 403
+    ok = hosted.post(url, json={"role": "staff"}, headers={**via_proxy, "X-Console-Access": "c-test"})
+    assert ok.status_code == 200 and decode_token(ok.json()["token"]).role == "staff"
+    for role in ("judge", "patient"):
+        assert hosted.post(url, json={"role": role}, headers={**via_proxy, "X-Console-Access": "c-test"}).status_code == 200
+    assert hosted.post(url, json={"role": "admin"}, headers={**via_proxy, "X-Console-Access": "c-test"}).status_code == 403
+
 def test_only_front_desk_roles_pick_the_caller_or_session():
     staff = Actor(sub="s", role="staff")
     patient = Actor(sub="p", role="patient", patient_id="PAT-1", identity_verified=True)

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ensureDemoToken, WS_BASE } from "@/lib/api";
+import { ensureDemoToken, wsBase } from "@/lib/api";
 
 export interface StreamEvent {
   v?: number;
@@ -43,7 +43,7 @@ export function useJourneyStream(
       try {
         const token = await ensureDemoToken(role);
         if (closed) return;
-        const url = `${WS_BASE}/ws/journeys/${journeyId}`;
+        const url = `${wsBase()}/ws/journeys/${journeyId}`;
         ws = new WebSocket(url);
         ws.onopen = () => {
           isOpen = true;

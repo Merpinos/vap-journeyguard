@@ -63,6 +63,10 @@ class JGSettings(BaseSettings):
     WEB_CALL_MAX_MINUTES: int = 15
     WEB_CALL_IDLE_MINUTES: int = 3
 
+    # Hosted console (visitors reach it over the internet, not on this machine): the console asks for its demo tokens
+    # with this code, which the private link carries once (/?access=...). Empty means only this machine gets tokens.
+    CONSOLE_ACCESS_CODE: str = ""
+
     # Desk phone alerts (ntfy, free, no account): when the receptionist hands a caller to a person or raises an
     # emergency, the front-desk phone gets a push with a call-back button. Off unless DESK_ALERT_NTFY_TOPIC is set.
     # Anyone who knows a topic on the public ntfy.sh server can read it: use a long random topic, or run your own

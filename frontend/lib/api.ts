@@ -22,8 +22,38 @@ import type {
 export const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE || "http://localhost:8000/api/jg/v1";
 
-export const WS_BASE =
-  process.env.NEXT_PUBLIC_WS_BASE || "ws://localhost:8000";
+/** The patient call page, served by the API: on the API's own address, or on this site when the two share one. */
+export const CALL_PAGE_URL = /^https?:\/\//i.test(API_BASE) ? `${new URL(API_BASE).origin}/call` : "/call";
+
+const WS_BASE_SETTING = process.env.NEXT_PUBLIC_WS_BASE || "ws://localhost:8000";
+
+/** Where the voice WebSocket lives. "same-origin" (a hosted console behind one address) follows the page's own host. */
+export function wsBase(): string {
+  if (WS_BASE_SETTING === "same-origin" && typeof window !== "undefined") {
+    return `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}`;
+  }
+  return WS_BASE_SETTING;
+}
+
+const ACCESS_STORAGE_KEY = "jg-console-access";
+
+/** A hosted console is opened once from its private link (?access=...) on any page; the code is kept for later visits. */
+export function consoleAccessCode(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const url = new URL(window.location.href);
+    const fromLink = url.searchParams.get("access");
+    if (fromLink) {
+      window.localStorage.setItem(ACCESS_STORAGE_KEY, fromLink);
+      url.searchParams.delete("access");
+      window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+      return fromLink;
+    }
+    return window.localStorage.getItem(ACCESS_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
 
 const cachedDemoTokens = new Map<string, string>();
 const inFlightTokenRequests = new Map<string, Promise<string>>();
@@ -54,11 +84,15 @@ export function clearDemoTokens(): void {
 }
 
 async function requestDemoToken(role: string): Promise<string> {
+  const access = consoleAccessCode();
   const res = await fetch(`${API_BASE}/auth/dev-token`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...(access ? { "X-Console-Access": access } : {}) },
     body: JSON.stringify({ role, sub: `ui-${role}`, patient_id: "PAT-1001", identity_verified: true }),
   });
+  if (res.status === 403) {
+    throw new Error("This console opens from its access link. Please use the full link you were given.");
+  }
   if (!res.ok) {
     throw new Error(`Unable to obtain dev auth token (${res.status})`);
   }

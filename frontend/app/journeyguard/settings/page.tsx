@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { BellRing, Bot, Building2, Languages, ShieldCheck, Smartphone, UserRound } from "lucide-react";
 
 import { Badge, buttonClass, Card, PageHeader, useToast } from "@/components/console/ui";
-import { API_BASE, jgApi } from "@/lib/api";
+import { CALL_PAGE_URL, jgApi } from "@/lib/api";
 
 function Row({ label, value, hint }: { label: string; value: React.ReactNode; hint?: string }) {
   return (
@@ -24,7 +24,7 @@ export default function SettingsPage() {
   const status = useQuery({ queryKey: ["voice-status"], queryFn: jgApi.getVoiceStatus, staleTime: 60000 });
   const [testing, setTesting] = useState(false);
   const v = status.data;
-  const callPage = `${new URL(API_BASE).origin}/call`;
+  const callPage = CALL_PAGE_URL;
 
   const testDesk = async () => {
     setTesting(true);

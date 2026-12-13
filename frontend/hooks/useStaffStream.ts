@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ensureDemoToken, WS_BASE } from "@/lib/api";
+import { ensureDemoToken, wsBase } from "@/lib/api";
 
 export interface StaffStreamEvent {
   v?: number;
@@ -39,7 +39,7 @@ export function useStaffStream(
       try {
         const token = await ensureDemoToken("staff");
         if (closed) return;
-        ws = new WebSocket(`${WS_BASE}/ws/staff`);
+        ws = new WebSocket(`${wsBase()}/ws/staff`);
         ws.onopen = () => {
           isOpen = true;
           setConnected(true);

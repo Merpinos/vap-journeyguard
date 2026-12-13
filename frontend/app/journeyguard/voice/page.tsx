@@ -25,7 +25,7 @@ import { StatusChip } from "@/components/ui/StatusChip";
 import { INTAKE_LABELS } from "@/components/staff/LiveCallsPanel";
 import { TruthBadge } from "@/components/ui/TruthBadge";
 import { VoiceWaveformBars, type WaveformMode } from "@/components/voice/VoiceWaveformBars";
-import { ensureDemoToken, jgApi, WS_BASE } from "@/lib/api";
+import { ensureDemoToken, jgApi, wsBase } from "@/lib/api";
 import { ChunkedAudioPlayer, ContinuousVadSession, VAD_END_SILENCE_MS } from "@/lib/continuousVoice";
 import type {
   HospitalSlotItem,
@@ -470,7 +470,7 @@ export default function VoiceReceptionistPage() {
       await vad.start();
       vadRef.current = vad;
 
-      const ws = new WebSocket(`${WS_BASE}/api/jg/v1/voice/ws`);
+      const ws = new WebSocket(`${wsBase()}/api/jg/v1/voice/ws`);
       wsRef.current = ws;
 
       ws.onopen = () => {

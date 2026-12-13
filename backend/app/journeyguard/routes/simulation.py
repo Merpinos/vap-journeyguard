@@ -1,4 +1,5 @@
 import asyncio
+import hmac
 import json
 from typing import Any
 from uuid import UUID
@@ -18,6 +19,16 @@ from app.journeyguard.services.simulation_service import SimulationService
 router = APIRouter(prefix="/api/jg/v1", tags=["simulation"])
 
 
+HOSTED_CONSOLE_ROLES = frozenset({"staff", "judge", "patient"})
+
+
+def _hosted_console_may_have(request: Request, role: str) -> bool:
+    """A hosted console gets demo tokens only with the access code from its private link, and never an admin one."""
+    code = settings.CONSOLE_ACCESS_CODE
+    given = request.headers.get("x-console-access", "")
+    return bool(code) and role in HOSTED_CONSOLE_ROLES and hmac.compare_digest(given.encode(), code.encode())
+
+
 class DevTokenIn(BaseModel):
     role: str = "judge"
     sub: str = "demo-user"
@@ -30,10 +41,10 @@ async def issue_dev_token(body: DevTokenIn, request: Request) -> dict[str, str]:
     """Demo-only helper for issuing prototype HS256 JWTs in local UI sessions."""
     if settings.JG_ENV != "demo":
         raise Forbidden("Dev token endpoint is disabled outside demo mode")
-    if not is_local_request(request):
-        # Any role can be asked for here, so it never answers through a tunnel: a public call link
-        # (/call through ngrok) must not hand out staff or admin tokens to whoever finds the address.
-        raise Forbidden("Dev tokens are only issued to the console on this machine")
+    if not is_local_request(request) and not _hosted_console_may_have(request, body.role):
+        # Any role can be asked for here, so it never answers through a tunnel or a hosted address on its own:
+        # a public call link must not hand out staff or admin tokens to whoever finds the address.
+        raise Forbidden("Dev tokens are only issued to the console on this machine or opened from its access link")
     tok = issue_token(
         sub=body.sub,
         role=body.role,
