@@ -44,20 +44,25 @@ How each core feature is met, and where to see it running.
 
 ## Repository Structure
 
+What every file and script does is in the **[File Guide](docs/FILE_GUIDE.md)**.
+
 ```text
-VAP/
-├── backend/                  # Python backend configuration & dependencies
-│   ├── .env.example          # Environment variable template
-│   └── requirements.txt      # Python package dependencies
-├── docs/                     # Architecture & implementation documentation
-│   └── journeyguard/
-│       └── VAP JourneyGuard Technical Implementation Blueprint.md
-├── infra/                    # Local infrastructure (Docker Compose)
-│   ├── docker-compose.jg.yml # PostgreSQL & Redis services
-│   └── postgres-init.sql     # Database initialization script
-├── ui-components/            # Design system & HTML/Tailwind UI prototypes
-│   └── stitch_journeyguard_console_design_system/
-└── README.md
+vap-journeyguard/
+├── backend/
+│   ├── app/
+│   │   ├── main.py           # FastAPI app: API, mock hospital, /call page, /health
+│   │   ├── voice_agent/      # Vaani: orchestrator, safety check, speech, turn-taking, tools
+│   │   ├── journeyguard/     # Booking engine: routes, services, state machine, workers, security
+│   │   └── mock_hospital/    # Stand-in hospital system with fault switches
+│   ├── migrations/           # Database schema and rules (Alembic)
+│   ├── scripts/              # Demo preparation and evaluation scripts
+│   ├── tests/                # unit, integration, db, e2e
+│   └── .env.example          # Environment variable template
+├── frontend/                 # Next.js staff console and patient pages
+├── infra/                    # Local PostgreSQL and Redis (Docker Compose)
+├── docs/                     # File guide, blueprint, runbook, evaluation reports
+├── ui-components/            # Design system and HTML mockups
+└── .github/workflows/        # CI and the nightly live evaluation
 ```
 
 ---
@@ -160,5 +165,6 @@ The demo script, phone calls and desk-phone alerts are in the [Runbook](docs/jou
 
 ## Documentation & UI
 
+- **File Guide:** [docs/FILE_GUIDE.md](docs/FILE_GUIDE.md) — what each file and script does, and how a call flows through the code.
 - **Technical Blueprint:** [VAP JourneyGuard Technical Implementation Blueprint](docs/journeyguard/VAP%20JourneyGuard%20Technical%20Implementation%20Blueprint.md) — covers the state machine, idempotency, reconciliation, retry worker, Failure Simulation Lab, and integration contracts.
 - **UI Prototypes & Design System:** [ui-components/stitch_journeyguard_console_design_system](ui-components/stitch_journeyguard_console_design_system/journeyguard_design_system.md) — desktop (`1440px`) and mobile (`390px`) views for the Overview, Failure Simulation Lab, Patient Journey Passport, Recovery Logs, and Hospital Staff Dashboard.
