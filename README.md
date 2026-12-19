@@ -64,28 +64,98 @@ VAP/
 
 ## Quick Start
 
-### 1. Infrastructure (PostgreSQL & Redis)
+The commands below are for Windows PowerShell. On macOS or Linux, activate the virtual environment with
+`source .venv/bin/activate`, use `cp` instead of `copy`, and `export PYTHONPATH=.` instead of `$env:PYTHONPATH = "."`.
 
-Start the required backing services using Docker Compose:
+### 0. Prerequisites
 
-```bash
+- Git
+- Python 3.13
+- Node.js 22 or newer
+- Docker Desktop (runs PostgreSQL and Redis)
+
+The latest work is on the `mvp/online-round` branch:
+
+```powershell
+git clone https://github.com/Merpinos/vap-journeyguard.git
+cd vap-journeyguard
+git checkout mvp/online-round
+```
+
+### 1. PostgreSQL and Redis
+
+From the repository root:
+
+```powershell
 docker compose -f infra/docker-compose.jg.yml up -d
+docker compose -f infra/docker-compose.jg.yml ps    # wait until both show "healthy"
 ```
 
-### 2. Backend Environment
+### 2. Backend API (terminal 1)
 
-Create a virtual environment, install dependencies, and configure your `.env` file:
-
-```bash
-python -m venv backend/.venv
-# Windows PowerShell:
-backend\.venv\Scripts\Activate.ps1
-# macOS/Linux:
-# source backend/.venv/bin/activate
-
-pip install -r backend/requirements.txt
-cp backend/.env.example backend/.env
+```powershell
+cd backend
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+copy .env.example .env
 ```
+
+Open `backend\.env` and set `OPENAI_API_KEY` and `SMALLEST_API_KEY`; the voice receptionist needs both.
+Never commit `.env`.
+
+Create the database, load the demo data and start the API:
+
+```powershell
+alembic upgrade head
+$env:PYTHONPATH = "."
+python -m app.mock_hospital.seed
+python scripts\prepare_demo.py
+uvicorn app.main:app --port 8000
+```
+
+### 3. Background worker (terminal 2)
+
+```powershell
+cd backend
+.\.venv\Scripts\Activate.ps1
+arq app.journeyguard.workers.settings.WorkerSettings
+```
+
+### 4. Frontend console (terminal 3)
+
+```powershell
+cd frontend
+npm ci
+copy .env.example .env.local
+npm run dev
+```
+
+### 5. Open
+
+| Page | URL |
+| --- | --- |
+| Console overview | http://localhost:3000/journeyguard |
+| Voice receptionist | http://localhost:3000/journeyguard/voice |
+| Staff dashboard | http://localhost:3000/journeyguard/staff |
+| Failure Simulation Lab | http://localhost:3000/journeyguard/lab |
+| Web call page | http://localhost:8000/call |
+
+The demo script, phone calls and desk-phone alerts are in the [Runbook](docs/journeyguard/RUNBOOK.md).
+
+### Troubleshooting
+
+- **"Running scripts is disabled on this system" when activating the venv:** run
+  `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once, then activate again.
+- **Settings seem to be ignored:** run every backend command from inside `backend\`. The app reads `.env`
+  from the folder it is started in and falls back to defaults anywhere else.
+- **Port 5432 is already in use:** another PostgreSQL is running on the machine. Stop it, or change the port
+  in `infra/docker-compose.jg.yml` and in the three database URLs in `backend\.env`.
+- **`password authentication failed for user "jg_app"`:** the database roles are created only the first time
+  the container starts. Reset the database with `docker compose -f infra/docker-compose.jg.yml down -v`, then
+  `up -d` and repeat the steps from `alembic upgrade head`.
+- **Bookings say no slot is available:** run `python scripts\prepare_demo.py` again (from `backend\`, with
+  `PYTHONPATH` set) to top up slots and release bookings from earlier runs.
 
 ---
 
